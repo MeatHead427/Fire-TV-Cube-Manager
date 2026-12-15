@@ -455,13 +455,14 @@ def test_install_plan_uses_the_change_gate():
     assert plan.change_steps[0].parameters["key"] == "stremio"
 
 
-def test_catalog_capability_reports_the_ten_apps(tmp_path):
+def test_catalog_capability_reports_the_eleven_apps(tmp_path):
     engine = make_engine(tmp_path)
     plan = planner.build(nlu.interpret("show the ten featured streaming applications"))
     report = engine.run_all(plan)
     detail = report.find("catalog").detail
     for name in ("Stremio", "Kodi", "Tubi", "Pluto TV", "Plex",
-                 "VLC", "SmartTube", "Jellyfin", "TiviMate", "MX Player"):
+                 "VLC", "SmartTube", "Jellyfin", "TiviMate", "MX Player",
+                 "NOVA Video Player"):
         assert name in detail
 
 

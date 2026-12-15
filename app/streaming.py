@@ -46,9 +46,10 @@ STATUS_LABELS = {
 }
 
 CATALOG_FILE = paths.ROOT / "catalog" / "streaming-apps.json"
-#: 2 = ten applications (1.3.0).  A saved file from an older install is upgraded
-#: in place: existing entries keep any local edits, and new entries are appended.
-CATALOG_VERSION = 2
+#: 2 = ten applications (1.3.0); 3 = eleven applications (1.6.1, NOVA Video
+#: Player).  A saved file from an older install is upgraded in place: existing
+#: entries keep any local edits, and new entries are appended.
+CATALOG_VERSION = 3
 
 USER_AGENT = "FireTVCubeManager/1.3 (+official-sources)"
 
@@ -524,6 +525,71 @@ DEFAULTS: List[Dict[str, object]] = [
             "provide.",
         ],
     },
+    {
+        "key": "nova",
+        "name": "NOVA Video Player",
+        "package": "org.courville.nova",
+        "tagline": "Open-source player for your own films, network shares and USB drives",
+        "description": (
+            "NOVA is an open-source video player built for Android TV. It plays "
+            "video from USB storage, SMB/UPnP shares and FTP/SFTP/WebDAV servers, "
+            "builds one library with artwork, and downloads subtitles. It has no "
+            "add-on store and no skin engine; configuration is its own playback "
+            "settings."),
+        "content": ["Local video", "Network shares", "USB storage", "Subtitles",
+                    "Media library"],
+        "vendor": "NOVA Video Player (open source, Apache-2.0)",
+        "resolution": "html_asset",
+        "source_url": "https://github.com/nova-video-player/aos-AVP/releases",
+        "source_label": "GitHub releases (NOVA official, per-ABI APKs)",
+        "checked": "2026-12-15",
+        "supports_addons": False,
+        "supports_skins": False,
+        "supports_settings": True,
+        "addon_kind": "",
+        "account": "optional",
+        "package_aliases": ["org.courville.nova"],
+        "components": [
+            {"name": "Playback engine", "category": "Required components",
+             "version": "bundled",
+             "description": "Hardware-accelerated decoding of MKV, MP4, AVI and "
+                            "similar containers.",
+             "compatible": "Yes", "status": "included", "source": "app",
+             "dependencies": [], "verified": "2026-12-15", "action": "none"},
+            {"name": "Network sources", "category": "Streaming sources",
+             "version": "built in",
+             "description": "SMB, UPnP, FTP/SFTP and WebDAV shares on your own "
+                            "network.",
+             "compatible": "Yes", "status": "settings", "source": "app settings",
+             "dependencies": [], "verified": "2026-12-15", "action": "settings"},
+            {"name": "Subtitle download", "category": "Subtitles",
+             "version": "built in",
+             "description": "Searches for a matching subtitle and loads SRT, SUB, "
+                            "ASS or SMI files.",
+             "compatible": "Yes", "status": "settings", "source": "app settings",
+             "dependencies": [], "verified": "2026-12-15", "action": "settings"},
+            {"name": "Online artwork", "category": "Metadata",
+             "version": "built in",
+             "description": "Posters and descriptions are fetched from The Movie "
+                            "Database; NFO files are read when present.",
+             "compatible": "Yes", "status": "settings", "source": "app settings",
+             "dependencies": [], "verified": "2026-12-15", "action": "settings"},
+            {"name": "Trakt sync", "category": "Configuration",
+             "version": "optional",
+             "description": "Optional account that tracks what has been watched; "
+                            "the player works without it.",
+             "compatible": "Yes", "status": "manual", "source": "on the television",
+             "dependencies": [], "verified": "2026-12-15", "action": "manual"},
+        ],
+        "notes": [
+            "The release publishes separate arm64-v8a, armeabi-v7a, x86 and x86_64 "
+            "assets; this Cube needs the armeabi-v7a build.",
+            "GitHub renders its asset list with JavaScript, so if the card cannot "
+            "list an APK, download the armeabi-v7a asset and use INSTALL CUSTOM APK.",
+            "No add-ons and no skins: NOVA is a player, and its own settings are the "
+            "only configuration.",
+        ],
+    },
 ]
 
 
@@ -546,6 +612,8 @@ KNOWN_CAPS: Dict[str, Dict[str, bool]] = {
     "tivimate": {"supports_live_tv": True, "supports_subtitles": True},
     "mxplayer": {"supports_local_media": True, "supports_downloads": True,
                  "supports_subtitles": True},
+    "nova": {"supports_local_media": True, "supports_downloads": True,
+             "supports_subtitles": True},
 }
 
 CAPABILITY_LABELS = {

@@ -12,13 +12,51 @@ inspect, manage, organise and safely clean it up — without typing ADB commands
 **Designer:** Kenneth Smith  
 **GitHub Handle:** [MeatHead427](https://github.com/MeatHead427)  
 **Support / Donate:** [Ko-fi (meathead427)](https://ko-fi.com/meathead427)  
-**Version:** 1.6.0 (Clean My Fire TV, Optimizer & Code Audit)  
+**Version:** 1.6.1 (SIDELOAD: NOVA Video Player, eleven applications)  
 **License:** [MIT](LICENSE) — open source and free to fork, modify, and contribute  
 **Built for:** Windows 10 / 11 · Python 3.10+ (stdlib only) · ADB (Android SDK Platform Tools)
 
 ---
 
-## 0.0 What is new in 1.6.0 — Clean My Fire TV, Performance Tweaks, Virtual Remote & Bug Fixes
+## 0.0 What is new in 1.6.1 — SIDELOAD: NOVA Video Player (eleven applications)
+
+The **Sideload** catalog gains a second open-source player, so the tab now shows
+**eleven** applications. NOVA Video Player (`org.courville.nova`) plays your own
+films and episodes from USB storage, SMB/UPnP shares and FTP/SFTP/WebDAV servers,
+builds one library with artwork, and downloads subtitles.
+
+| Application | What it adds | Add-ons | Skins | Source |
+| --- | --- | --- | --- | --- |
+| NOVA Video Player | local, USB and network playback, subtitles, artwork | no | no (its own playback settings) | GitHub releases (per-ABI APKs) |
+
+What actually changed:
+
+* `CATALOG_VERSION` is now **3**. An existing
+  `%LOCALAPPDATA%\FireTVCubeManager\catalog\streaming-apps.json` written by 1.6.0
+  (version 2, ten entries) is upgraded in place: local edits are kept and only the
+  new entry is appended. The upgrade runs once and rewrites the file at version 3.
+* **NOVA is described truthfully.** It has no add-on store and no skin engine, so
+  **ADD-ONS** stays disabled and **SKINS / THEMES** explains that only its own
+  playback settings exist. The card lists its real components (playback engine,
+  network sources, subtitle download, online artwork, optional Trakt sync) with the
+  date each was verified.
+* **INSTALL / UPDATE stay available** because the project publishes official
+  per-ABI APKs; the notes name the `armeabi-v7a` asset this Cube needs. If the
+  GitHub page does not expose the asset link, the card says to use
+  **INSTALL CUSTOM APK** instead of inventing a URL.
+* **Talk to Manager** understands *"install NOVA"*, and the catalog listing is no
+  longer described as "ten applications".
+* **The page heading no longer claims a fixed number of cards**, so the next
+  addition cannot make the interface wrong.
+* **Tests** cover eleven cards, the in-place catalog upgrade (including a locally
+  edited entry), NOVA's capability gating, and an isolated catalog file so an
+  automated run never rewrites a real user's catalog.
+
+Details: [docs/RELEASE-1.6.1.md](docs/RELEASE-1.6.1.md)
+
+---
+
+## 0.1 What is new in 1.6.0 — Clean My Fire TV, Performance Tweaks, Virtual Remote & Bug Fixes
 
 * **Clean My Fire TV dropdown menu** (Dashboard and **Clean & Optimize**): select from 7 automated routines — *Recommended Clean (Bloatware + Ads + Telemetry + Caches)*, *Remove Amazon Bloatware Only*, *Strip Telemetry, Tracking & Ads Only*, *Remove Paid Streaming Services*, *Full Clean*, *Quick Maintenance*, or *Undo Clean — Restore Disabled Packages*.
 * **Interactive review & safety guarantees**: `CleanReviewDialog` lets you untick any app (such as a paid streaming service you want to keep), exports an automatic pre-clean inventory snapshot, uses reversible `pm disable-user --user 0` / `pm enable`, verifies every change, measures before/after free space, and logs every change to Change History. Protected `risk.RED` components (`com.amazon.tv.launcher`, `com.amazon.firebat`, `com.amazon.tv.ime`, `com.android.shell`, `com.amazon.client.metrics.api`, etc.) are never modified.
@@ -31,7 +69,7 @@ Details: [docs/RELEASE-1.6.0.md](docs/RELEASE-1.6.0.md)
 
 ---
 
-## 0.1 What is new in 1.5.0 — Stremio, Torrentio and paid add-on review
+## 0.2 What is new in 1.5.0 — Stremio, Torrentio and paid add-on review
 
 Stremio (1.12.1) was already on the Cube; this release makes it manageable from the PC
 without reinstalling it, clearing it or signing it out.
@@ -61,7 +99,7 @@ Details: [docs/STREMIO.md](docs/STREMIO.md) · [docs/RELEASE-1.5.0.md](docs/RELE
 
 ---
 
-## 0.2 What is new in 1.4.0 — Kodi actually installs, activates and verifies
+## 0.3 What is new in 1.4.0 — Kodi actually installs, activates and verifies
 
 Until now the Kodi skin was researched, downloaded and **copied to
 `/sdcard/Download`** — and that was all. On the Cube, Arctic: Zephyr sat there as a
@@ -92,7 +130,7 @@ Details: [docs/KODI.md](docs/KODI.md) · [docs/RELEASE-1.4.0.md](docs/RELEASE-1.
 
 ---
 
-## 0.2 What is new in 1.3.0 — SIDELOAD, ten applications
+## 0.4 What is new in 1.3.0 — SIDELOAD, ten applications
 
 The **Sideload** tab now shows ten applications, each with its real state on your
 Cube, and refreshes itself when the page opens.
@@ -136,7 +174,7 @@ Details: [docs/SIDELOAD.md](docs/SIDELOAD.md) · [docs/RELEASE-1.3.0.md](docs/RE
 
 ---
 
-## 0.2 What was new in 1.2.0 — SIDELOAD
+## 0.5 What was new in 1.2.0 — SIDELOAD
 
 A second sidebar tab, **Sideload**, shows five featured streaming applications as
 cards with their real state on your Cube:
@@ -167,7 +205,7 @@ Details: [docs/SIDELOAD.md](docs/SIDELOAD.md)
 
 ---
 
-## 0. What is new in 1.1.0 — TALK TO MANAGER
+## 0.6 What is new in 1.1.0 — TALK TO MANAGER
 
 The first item in the sidebar is now **Talk to Manager**: type an instruction, or press
 **SPEAK** and talk, and the manager performs it through its own ADB engine.
@@ -392,7 +430,19 @@ silent blank window. If you ever see that message, the log line
 
 ## 7. Change log
 
-### 1.0.1 — GUI repair (current)
+### 1.6.1 — SIDELOAD: NOVA Video Player (current)
+* **Added:** an eleventh SIDELOAD entry, **NOVA Video Player** (`org.courville.nova`),
+  an open-source Android TV player for local, USB and network (SMB/UPnP/FTP/SFTP/
+  WebDAV) video, with artwork, subtitle download and optional Trakt sync.
+* **Changed:** `CATALOG_VERSION` 2 → 3, so an existing `streaming-apps.json` is
+  upgraded in place and the new entry is appended once; local edits survive.
+* **Changed:** the Sideload heading no longer names a fixed card count, and the
+  Talk to Manager titles/summaries no longer claim "ten applications".
+* **Tests:** eleven cards, the v2 → v3 upgrade (with a locally edited entry),
+  NOVA capability gating, and an isolated catalog path so the suite never rewrites
+  a real `%LOCALAPPDATA%` catalog.
+
+### 1.0.1 — GUI repair
 * **Fixed:** the main content area collapsed to 1 pixel, so every page appeared blank even
   though the sidebar, toolbar and status bar rendered. The row weight of the main frame
   belonged to the (empty) busy strip at row 1 instead of the page container at row 2.

@@ -300,7 +300,7 @@ def _sideload_catalog_step() -> StepSpec:
 def _sideload_list(interpretation: nlu.Interpretation) -> Plan:
     filtered = interpretation.capability_filter
     plan = Plan(instruction=interpretation.raw, intent=nlu.SIDELOAD_LIST,
-                summary=("Show the ten featured streaming applications with their "
+                summary=("Show the featured streaming applications with their "
                          "real state on this Cube." if not filtered else
                          "Show the featured applications that really support "
                          f"{filtered.replace('supports_', '').replace('_', ' ')}."),

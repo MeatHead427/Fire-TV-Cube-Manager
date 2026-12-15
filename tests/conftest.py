@@ -25,6 +25,21 @@ def _offline_and_private_state(tmp_path_factory, monkeypatch):
 
     state_file = tmp_path_factory.mktemp("catalog-state") / "catalog-state.json"
     monkeypatch.setattr(streaming, "state_path", lambda: state_file, raising=False)
+
+    # The catalog file itself also lives in %LOCALAPPDATA%.  ``load_catalog``
+    # captured that path as a default argument, so the module function is
+    # wrapped instead of relying on the attribute: every call without an
+    # explicit path reads and writes a private temporary copy.  That keeps the
+    # suite from upgrading (or rewriting) a real user's catalog file, and it
+    # makes the card count the same on every machine.
+    real_load_catalog = streaming.load_catalog
+    catalog_file = tmp_path_factory.mktemp("catalog") / "streaming-apps.json"
+
+    def _isolated_load_catalog(path=None, write_if_missing=True):
+        return real_load_catalog(path or catalog_file, write_if_missing)
+
+    monkeypatch.setattr(streaming, "load_catalog", _isolated_load_catalog,
+                        raising=False)
     try:
         from app.ui.pages import sideload_page
     except Exception:  # pragma: no cover - Tk unavailable

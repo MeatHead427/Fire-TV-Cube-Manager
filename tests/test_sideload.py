@@ -6,6 +6,7 @@ exercised through the assistant's simulated device in test_assistant.py.
 
 from __future__ import annotations
 
+import json
 import zipfile
 
 from app import streaming
@@ -18,11 +19,12 @@ STREMIO_PAGE = """
 """
 
 
-def test_catalog_has_ten_featured_applications():
+def test_catalog_has_eleven_featured_applications():
     entries = streaming.default_entries()
     assert [e.key for e in entries] == [
         "stremio", "kodi", "tubi", "pluto", "plex",
-        "vlc", "smarttube", "jellyfin", "tivimate", "mxplayer"]
+        "vlc", "smarttube", "jellyfin", "tivimate", "mxplayer", "nova"]
+    assert streaming.CATALOG_VERSION == 3
     for entry in entries:
         assert entry.package and entry.source_url and entry.checked
         assert entry.description
@@ -39,6 +41,12 @@ def test_new_entries_declare_real_capabilities():
     assert entries["tivimate"].resolution == "appstore"
     assert entries["mxplayer"].supports_downloads is True
     assert entries["jellyfin"].account == "required"
+    assert entries["nova"].resolution == "html_asset"
+    assert entries["nova"].package == "org.courville.nova"
+    assert entries["nova"].supports_local_media is True
+    assert entries["nova"].supports_subtitles is True
+    assert entries["nova"].supports_addons is False
+    assert entries["nova"].supports_skins is False
     torrent_capable = [e.key for e in streaming.entries_with(
         streaming.default_entries(), "supports_torrent")]
     assert torrent_capable == ["stremio"]
@@ -54,7 +62,7 @@ def test_components_only_exist_where_supported():
                                                     "Metadata", "Playback settings",
                                                     "Configuration"]
     assert all(row["source"] for _name, rows in stremio_groups for row in rows)
-    for key in ("vlc", "smarttube", "jellyfin", "tivimate", "mxplayer"):
+    for key in ("vlc", "smarttube", "jellyfin", "tivimate", "mxplayer", "nova"):
         groups = streaming.components_by_category(entries[key])
         assert groups, f"{key} should expose its real options"
         for _name, rows in groups:
@@ -81,8 +89,35 @@ def test_unreadable_catalog_falls_back_to_defaults(tmp_path):
     path = tmp_path / "catalog.json"
     path.write_text("this is not json", encoding="utf-8")
     loaded, source = streaming.load_catalog(path)
-    assert len(loaded) == 10
+    assert len(loaded) == 11
     assert "unreadable" in source
+
+
+def test_a_saved_version_2_catalog_gains_the_new_entry(tmp_path):
+    """A catalog written by 1.6.0 (v2, ten entries) is upgraded in place.
+
+    Existing entries keep local edits; the new NOVA entry is appended once and
+    the file is rewritten at the current version, so the next start is a no-op.
+    """
+    path = tmp_path / "catalog.json"
+    older = [e.to_dict() for e in streaming.default_entries() if e.key != "nova"]
+    older[0]["tagline"] = "edited locally by the owner"
+    path.write_text(json.dumps({"catalog_version": 2, "entries": older}),
+                    encoding="utf-8")
+
+    loaded, source = streaming.load_catalog(path)
+    assert len(loaded) == 11
+    assert loaded[0].tagline == "edited locally by the owner"
+    assert loaded[-1].key == "nova"
+    assert "upgraded to catalog v3" in source and "1 new entry" in source
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["catalog_version"] == 3
+    assert [item["key"] for item in saved["entries"]][-1] == "nova"
+
+    again, source_again = streaming.load_catalog(path)
+    assert len(again) == 11
+    assert source_again == str(path), "the upgrade must not run twice"
 
 
 def test_capabilities_are_truthful():

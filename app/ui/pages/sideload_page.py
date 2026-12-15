@@ -69,7 +69,7 @@ class SideloadPage(BasePage):
         tk.Label(heading, text="SIDELOAD", bg=COLORS["bg"], fg=COLORS["accent"],
                  font=theme.font(10, "bold"), anchor="w").pack(anchor="w")
         tk.Label(heading,
-                 text="Ten featured streaming applications. Only official sources "
+                 text="Featured streaming applications. Only official sources "
                       "are used, only compatible packages are offered, and every "
                       "install needs your approval.",
                  bg=COLORS["bg"], fg=COLORS["text_dim"], font=theme.base,

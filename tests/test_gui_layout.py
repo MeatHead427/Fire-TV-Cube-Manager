@@ -504,16 +504,16 @@ def test_approval_dialog_gate(window):
 
 # ------------------------------------------------------------- sideload catalog
 SIDELOAD_KEYS = ["stremio", "kodi", "tubi", "pluto", "plex",
-                 "vlc", "smarttube", "jellyfin", "tivimate", "mxplayer"]
+                 "vlc", "smarttube", "jellyfin", "tivimate", "mxplayer", "nova"]
 
 
-def test_sideload_page_renders_ten_cards_with_truthful_gating(window):
+def test_sideload_page_renders_eleven_cards_with_truthful_gating(window):
     window.show_page("sideload")
     pump(window, 4)
     page = window._pages["sideload"]
     assert page.winfo_ismapped() == 1
     assert page.grid_frame.winfo_ismapped() == 1
-    assert len(page.entries) == 10
+    assert len(page.entries) == 11
     assert set(page.buttons) == set(SIDELOAD_KEYS)
 
     def state(key: str, name: str) -> str:
@@ -523,13 +523,14 @@ def test_sideload_page_renders_ten_cards_with_truthful_gating(window):
     assert state("stremio", "addons") == "normal"
     assert state("kodi", "addons") == "normal"
     for key in ("tubi", "pluto", "plex", "vlc", "smarttube", "jellyfin",
-                "tivimate", "mxplayer"):
+                "tivimate", "mxplayer", "nova"):
         assert state(key, "addons") == "disabled"
 
     # Skins only for Kodi; appearance settings elsewhere open guidance.
     assert state("kodi", "skins") == "normal"
     assert state("tubi", "skins") == "disabled"
     assert state("pluto", "skins") == "disabled"
+    assert state("nova", "skins") == "normal", "playback settings, not a skin engine"
 
     # Store-only applications offer OPEN STORE instead of a fake INSTALL button.
     assert state("tubi", "store") == "normal"
@@ -539,6 +540,8 @@ def test_sideload_page_renders_ten_cards_with_truthful_gating(window):
     assert state("tivimate", "store") == "normal"
     assert state("tivimate", "install") == "disabled"
     assert state("vlc", "install") == "normal"
+    assert state("nova", "install") == "normal", "NOVA has an official per-ABI APK"
+    assert state("nova", "store") == "disabled"
 
     # Every card has the expandable section and the prominent setup button.
     for key in SIDELOAD_KEYS:
@@ -553,7 +556,7 @@ def test_sideload_page_renders_ten_cards_with_truthful_gating(window):
     page.search_var.set("")
     page.render()
     pump(window, 2)
-    assert len(page.buttons) == 10
+    assert len(page.buttons) == 11
 
 
 def test_sideload_component_panel_toggles_and_lists_real_rows(window):

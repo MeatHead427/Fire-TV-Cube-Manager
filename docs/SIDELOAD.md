@@ -1,6 +1,6 @@
-# SIDELOAD — featured streaming applications (1.3.0)
+# SIDELOAD — featured streaming applications (1.6.1)
 
-## The ten cards
+## The eleven cards
 
 | Application | Package | Content | Add-ons | Skins | Distribution |
 | --- | --- | --- | --- | --- | --- |
@@ -14,8 +14,10 @@
 | Jellyfin | `org.jellyfin.androidtv` | Self-hosted library, live TV, subtitles | No (plugins are server-side) | No | GitHub releases |
 | TiviMate | `ar.tvplayer.tv` | IPTV live television, EPG, recording | No | No | Google Play (store only) |
 | MX Player | `com.mxtech.videoplayer.ad` | Local and downloaded video, network streams | No | No | Google Play / Fire TV Appstore |
+| NOVA Video Player | `org.courville.nova` | Local, USB and network video, subtitles, artwork | No | No (its own playback settings) | GitHub releases (per-ABI APKs) |
 
-Research values are stored with the date they were checked (`checked: 2026-12-13`).
+Research values are stored with the date they were checked (`checked: 2026-12-13`,
+and `2026-12-15` for NOVA).
 
 Why these five additions: each is maintained, runs on Android 9 with 32-bit ARM,
 works with a remote, and covers a requirement the first five did not — local and
@@ -23,11 +25,16 @@ network playback (VLC, MX Player), downloads (VLC, MX Player), a self-hosted
 library (Jellyfin), IPTV (TiviMate) and a Google-free YouTube client (SmartTube).
 Abandoned or piracy-oriented candidates were rejected rather than listed.
 
+NOVA (1.6.1) is the second open-source player: it is the one entry that reads
+SMB/UPnP/FTP/SFTP/WebDAV shares and USB storage into a single library, and its
+per-ABI APKs are published by the project itself. It has no add-on store and no
+skin engine, so the card disables **ADD-ONS** instead of inventing rows.
+
 ## Automatic refresh, then manual refresh
 
-1. The saved catalog is read first, so ten cards appear immediately.
+1. The saved catalog is read first, so eleven cards appear immediately.
 2. A background pass re-checks each entry against its declared official source
-   (Kodi mirror, Stremio page, VLC directory, SmartTube and Jellyfin GitHub
+   (Kodi mirror, Stremio page, VLC directory, SmartTube, Jellyfin and NOVA GitHub
    release pages). Store-only applications are counted, not fetched.
 3. The status line reads **CATALOG UPDATING**, then **CATALOG UPDATED** with the
    timestamp from `%LOCALAPPDATA%\FireTVCubeManager\catalog-state.json`.
@@ -66,7 +73,9 @@ are never rewritten from Windows.
   * Kodi → the official mirror, stable builds only, ABI matched (`armeabi-v7a`).
   * Stremio → the official Android TV section, ARM APK, never `rc` over stable.
   * VLC → `get.videolan.org/vlc-android/last/`, the `armeabi-v7a` build of four.
-  * SmartTube / Jellyfin → GitHub release pages, stable 32-bit asset preferred.
+  * SmartTube / Jellyfin / NOVA → GitHub release pages, stable 32-bit asset
+    preferred (`armeabi-v7a`). If GitHub does not expose the asset link, the card
+    reports that instead of inventing a URL and points at INSTALL CUSTOM APK.
   * Tubi / Pluto / Plex / TiviMate / MX Player → **OPEN STORE** with an Appstore
     deep link instead of a pretend APK.
 * **Validation** — package id(s), minimum API, native ABIs and the signature
@@ -80,8 +89,10 @@ are never rewritten from Windows.
 
 `%LOCALAPPDATA%\FireTVCubeManager\catalog\streaming-apps.json` holds the catalog.
 Edit it (add an application, change a source URL, update `checked`) and press
-**REFRESH CATALOG**; no rebuild is needed. A file written by 1.2.0 is upgraded in
-place — existing entries keep local edits and the five new entries are appended.
+**REFRESH CATALOG**; no rebuild is needed. A file written by an older release is
+upgraded in place: existing entries keep local edits and any missing default entry
+is appended once. Version 3 (1.6.1) appends NOVA Video Player to the ten entries
+saved by 1.6.0, then rewrites the file at version 3 so the next start is a no-op.
 
 ## Custom APK
 
@@ -95,6 +106,7 @@ against the package manager afterwards.
 | Say | What runs |
 | --- | --- |
 | "install Stremio" | catalog read → official resolve → validate → **approval** → install → verify |
+| "install NOVA" | the same path for the second open-source player |
 | "install Pluto TV" | same, but ends as a manual OPEN STORE step |
 | "show the ten featured streaming applications" | read-only catalog + device state |
 | "show applications that support torrent playback" | the same, filtered to Stremio |

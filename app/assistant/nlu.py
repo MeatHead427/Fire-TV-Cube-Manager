@@ -52,7 +52,7 @@ INTENT_TITLES = {
     STREMIO_ADDONS: "List the Stremio add-ons and their payment model",
     STREMIO_TORRENTIO: "Verify the Torrentio add-on and its configuration",
     STREMIO_CLEANUP: "Prepare a paid add-on removal list and verify the result",
-    SIDELOAD_LIST: "Show the ten featured streaming applications",
+    SIDELOAD_LIST: "Show the featured streaming applications",
     SIDELOAD_INSTALL: "Install a featured streaming application",
     SIDELOAD_UPDATE: "Check and update installed streaming applications",
     SIDELOAD_ADDONS: "Show add-ons, skins and configuration for an application",
@@ -108,6 +108,7 @@ STREAMING_NAMES = {
     "tivimate": "tivimate",
     "mx": "mxplayer",
     "mxplayer": "mxplayer",
+    "nova": "nova",
 }
 
 
