@@ -291,10 +291,30 @@ def test_app_window_imports_ask_confirm_and_action_labels():
     assert "disable" in app_window.ACTION_LABELS
 
 
+def _make_app_window(settings, store):
+    import gc
+    import time
+    import tkinter as tk
+    from app.ui.app_window import AppWindow
+
+    last_exc = None
+    for attempt in range(4):
+        try:
+            return AppWindow(settings, store)
+        except tk.TclError as exc:
+            last_exc = exc
+            if "init.tcl" not in str(exc) or attempt == 3:
+                store.close()
+                raise
+            gc.collect()
+            time.sleep(0.2)
+    store.close()
+    raise last_exc
+
+
 def test_stremio_render_addons_populates_rows(tmp_path, monkeypatch):
     from tests.test_gui_layout import pump
     from app.ui import app_window as aw
-    from app.ui.app_window import AppWindow
     from app.ui.pages import manager_page as mp
 
     monkeypatch.setattr(aw, "show_error", lambda *a, **k: None)
@@ -303,7 +323,7 @@ def test_stremio_render_addons_populates_rows(tmp_path, monkeypatch):
     settings.set("auto_connect", False, save=False)
     settings.set("monitor_enabled", False, save=False)
     store = HistoryStore(tmp_path / "h.db")
-    win = AppWindow(settings, store)
+    win = _make_app_window(settings, store)
     try:
         win.show_page("stremio")
         page = win._pages["stremio"]
@@ -332,7 +352,6 @@ def test_manager_after_run_re_enables_send_button(tmp_path, monkeypatch):
     from app.assistant import nlu, planner
     from app.assistant.model import RunReport
     from app.ui import app_window as aw
-    from app.ui.app_window import AppWindow
     from app.ui.pages import manager_page as mp
 
     monkeypatch.setattr(aw, "show_error", lambda *a, **k: None)
@@ -341,7 +360,7 @@ def test_manager_after_run_re_enables_send_button(tmp_path, monkeypatch):
     settings.set("auto_connect", False, save=False)
     settings.set("monitor_enabled", False, save=False)
     store = HistoryStore(tmp_path / "h.db")
-    win = AppWindow(settings, store)
+    win = _make_app_window(settings, store)
     try:
         win.show_page("manager")
         page = win._pages["manager"]
@@ -359,7 +378,6 @@ def test_manager_after_run_re_enables_send_button(tmp_path, monkeypatch):
 def test_kodi_render_skins_binds_each_skin_dict(tmp_path, monkeypatch):
     from tests.test_gui_layout import pump
     from app.ui import app_window as aw
-    from app.ui.app_window import AppWindow
     from app.ui.pages import kodi_manager, manager_page as mp
 
     monkeypatch.setattr(aw, "show_error", lambda *a, **k: None)
@@ -370,7 +388,7 @@ def test_kodi_render_skins_binds_each_skin_dict(tmp_path, monkeypatch):
     settings.set("auto_connect", False, save=False)
     settings.set("monitor_enabled", False, save=False)
     store = HistoryStore(tmp_path / "h.db")
-    win = AppWindow(settings, store)
+    win = _make_app_window(settings, store)
     try:
         dialog = kodi_manager.KodiManagerDialog(win, win, None)
         dialog.skins = [
@@ -412,7 +430,6 @@ def test_kodi_render_skins_binds_each_skin_dict(tmp_path, monkeypatch):
 def test_cleanup_preview_state_passes_string_detail(tmp_path, monkeypatch):
     from app.packages import InventoryResult
     from app.ui import app_window as aw
-    from app.ui.app_window import AppWindow
     from app.ui.pages import cleanup_page, manager_page as mp
 
     monkeypatch.setattr(aw, "show_error", lambda *a, **k: None)
@@ -429,7 +446,7 @@ def test_cleanup_preview_state_passes_string_detail(tmp_path, monkeypatch):
     settings.set("auto_connect", False, save=False)
     settings.set("monitor_enabled", False, save=False)
     store = HistoryStore(tmp_path / "h.db")
-    win = AppWindow(settings, store)
+    win = _make_app_window(settings, store)
     try:
         win.controller.inventory = InventoryResult(packages=_sample_packages())
         win.show_page("cleanup")
