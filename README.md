@@ -1,0 +1,463 @@
+# Fire TV Cube Manager
+
+[![Release](https://img.shields.io/github/v/release/MeatHead427/Fire-TV-Cube-Manager?style=flat-square)](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
+[![Platform: Windows 10/11](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=flat-square)](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square)](pyproject.toml)
+
+A Windows desktop application that connects to your own Amazon Fire TV Cube and lets you
+inspect, manage, organise and safely clean it up — without typing ADB commands.
+
+**Designer:** Kenneth Smith  
+**GitHub Handle:** [MeatHead427](https://github.com/MeatHead427)  
+**Version:** 1.6.0 (Clean My Fire TV, Optimizer & Code Audit)  
+**License:** [MIT](LICENSE) — open source and free to fork, modify, and contribute  
+**Built for:** Windows 10 / 11 · Python 3.10+ (stdlib only) · ADB (Android SDK Platform Tools)
+
+---
+
+## 0.0 What is new in 1.6.0 — Clean My Fire TV, Performance Tweaks, Virtual Remote & Bug Fixes
+
+* **Clean My Fire TV dropdown menu** (Dashboard and **Clean & Optimize**): select from 7 automated routines — *Recommended Clean (Bloatware + Ads + Telemetry + Caches)*, *Remove Amazon Bloatware Only*, *Strip Telemetry, Tracking & Ads Only*, *Remove Paid Streaming Services*, *Full Clean*, *Quick Maintenance*, or *Undo Clean — Restore Disabled Packages*.
+* **Interactive review & safety guarantees**: `CleanReviewDialog` lets you untick any app (such as a paid streaming service you want to keep), exports an automatic pre-clean inventory snapshot, uses reversible `pm disable-user --user 0` / `pm enable`, verifies every change, measures before/after free space, and logs every change to Change History. Protected `risk.RED` components (`com.amazon.tv.launcher`, `com.amazon.firebat`, `com.amazon.tv.ime`, `com.android.shell`, `com.amazon.client.metrics.api`, etc.) are never modified.
+* **Performance & Display Tweaks** (**Clean & Optimize**): read, apply, verify, and restore default UI animation scales (`1.0x` / `0.5x` / `0.0x`), device sleep timeout, and screensaver/ambient timeout.
+* **Virtual Remote, Text Input, Screenshot & Reboot** (**Device Tools**): D-pad, Back/Home/Menu, media/volume/wake/sleep buttons, escaped text input (`input text`), `screencap -p` into `%LOCALAPPDATA%\FireTVCubeManager\screenshots\`, and confirmed device reboot.
+* **Talk to Manager**: understands `"clean my fire tv"`, `"remove bloatware"`, `"remove paid services"`, `"optimize fire tv"`, while keeping `"prepare stremio cleanup"` routed to Stremio.
+* **Interface & Code Audit Fixes**: grouped 4-section sidebar with distinct icons, dark-themed dropdown menus (`TCombobox`), color-coded `risk_*` rows and `KNOWN BLOATWARE & ADS` / `PAID STREAMING SERVICES` filters on **Installed Apps**, plus 20+ backend and UI fixes (including `Controller.shell()`, `app_window` imports, `StremioPage` table rows, `ManagerPage` post-run state, `KodiManagerDialog` closure binding, `discovery` ARP probing, `kodi.CREATE_NO_WINDOW`, and `history` thread locking).
+
+Details: [docs/RELEASE-1.6.0.md](docs/RELEASE-1.6.0.md)
+
+---
+
+## 0.1 What is new in 1.5.0 — Stremio, Torrentio and paid add-on review
+
+Stremio (1.12.1) was already on the Cube; this release makes it manageable from the PC
+without reinstalling it, clearing it or signing it out.
+
+* **MANAGE STREMIO page** (sidebar): status, add-on inventory with ALL / FREE / PAID /
+  TORRENT / UNKNOWN filters, Torrentio status, paid add-on review, diagnostics and a
+  redacted report export.
+* **Torrentio verified** against the live service: `com.stremio.torrentio.addon`
+  0.0.15, resource `stream`, `configurationRequired:false` → a free configuration
+  exists. Torrentio is never removed or replaced.
+* **Add-on payment model** is read from each manifest, not guessed: `free`,
+  `optional-paid` (works free, a debrid key happens to be configured), `paid-only`
+  (subscription services), `core` (Stremio needs it) and `unknown`. Only `paid-only`
+  add-ons can ever be proposed for removal.
+* **Honest about the account**: Stremio's add-ons live in the app's private storage and
+  in the Stremio account. `run-as` is refused by Android, so the manager reads them
+  only from a backup the owner approves on the television, and it never claims to
+  restore account state (no Restore button).
+* **No secrets**: debrid keys and account tokens are redacted in everything the app
+  displays, logs or writes.
+* **Talk to Manager**: "check stremio", "verify torrentio", "show my stremio add-ons",
+  "show free stremio add-ons", "find paid stremio add-ons", "prepare stremio cleanup",
+  "check whether real-debrid is configured", "verify stremio after cleanup".
+* **Kodi is untouched**: no skin, database, Elementum or YouTube change.
+
+Details: [docs/STREMIO.md](docs/STREMIO.md) · [docs/RELEASE-1.5.0.md](docs/RELEASE-1.5.0.md)
+
+---
+
+## 0.2 What is new in 1.4.0 — Kodi actually installs, activates and verifies
+
+Until now the Kodi skin was researched, downloaded and **copied to
+`/sdcard/Download`** — and that was all. On the Cube, Arctic: Zephyr sat there as a
+zip while `skin.xenon` stayed active. This release makes the manager do the work:
+
+* **Install** — the package is unpacked on the PC, copied into Kodi's add-ons
+  folder while Kodi is stopped, and read back from the device to prove it arrived.
+* **Dependencies** — only the packages the skin declares, and only from Kodi's
+  official repository; the official YouTube add-on is installable again (a
+  skin-only link pattern had made every non-skin add-on look unavailable).
+* **Activate** — `lookandfeel.skin` is rewritten, Kodi is restarted, and success
+  requires `load skin from: …/<skin>/` **and** `skin loaded` in Kodi's own log.
+  If that does not appear, the previous settings file is restored automatically.
+* **Recovery point** — settings, `Addons33.db` and `addon_data` are copied and
+  verified before anything changes; a point without a readable database is refused.
+* **Add-ons** — discovery by real category (video, torrent, live TV, subtitles,
+  metadata, skins, repositories), installation, removal, and the enabled state
+  read from Kodi's database.
+* **UI** — SIDELOAD → Kodi → **MANAGE KODI**: SKINS / ADD-ONS / DASHBOARD tabs with
+  INSTALL SKIN, INSTALL DEPENDENCIES, ACTIVATE SKIN, RESTORE PREVIOUS SETTINGS,
+  INSTALL OFFICIAL ADD-ON, REMOVE; the footer is packed before the body, so CLOSE
+  and RESTORE never disappear.
+* **Talk to Manager** — *"set up the best Kodi dashboard with a skin"* now installs,
+  resolves dependencies, activates and verifies; *"show Kodi add-ons"* lists them by
+  category.
+
+Details: [docs/KODI.md](docs/KODI.md) · [docs/RELEASE-1.4.0.md](docs/RELEASE-1.4.0.md)
+
+---
+
+## 0.2 What is new in 1.3.0 — SIDELOAD, ten applications
+
+The **Sideload** tab now shows ten applications, each with its real state on your
+Cube, and refreshes itself when the page opens.
+
+| Application | What it adds | Add-ons | Skins | Source |
+| --- | --- | --- | --- | --- |
+| Stremio | torrent playback, add-on catalogs | manifest add-ons | appearance settings only | stremio.com Android TV APK |
+| Kodi | dashboard, library, live TV | official repositories | **official skins** | mirrors.kodi.tv |
+| Tubi | free films and series | no | no | Fire TV Appstore |
+| Pluto TV | live television | no | no | Fire TV Appstore |
+| Plex | media library, live TV | no (server plug-ins are not app add-ons) | appearance settings only | Fire TV Appstore |
+| VLC for Android | local and network playback, downloads | no | no | get.videolan.org (per-ABI APKs) |
+| SmartTube | YouTube without Google services | no | no | GitHub releases |
+| Jellyfin | self-hosted library, live TV | no (server-side plugins) | no | GitHub releases |
+| TiviMate | IPTV live television | no | no | Google Play (store only) |
+| MX Player | local and downloaded video | no | no | Google Play / Appstore |
+
+**Automatic catalog refresh.** The saved catalog appears immediately; a background
+pass then re-checks every official source and the status line moves from
+**CATALOG UPDATING** to **CATALOG UPDATED** with a real timestamp. If the network
+fails you keep the cached catalog, labelled **CACHED · <timestamp> (refresh
+failed)** — a failed website never empties the list.
+
+**Add-ons / skins / configuration panel.** Each card expands into the categories
+that application genuinely supports (required components, recommended add-ons,
+streaming sources, skins, themes, subtitles, metadata, playback settings, download
+settings, configuration, live TV, media library). Every row shows name, version,
+description, compatibility, status, source, dependencies and the date it was
+verified — and only the actions that are real.
+
+**SET UP APPLICATION.** A prominent button on every card: it inspects the
+installed version, lists the steps, and asks for approval before installing or
+updating the package. Nothing else is changed from Windows.
+
+Talk to Manager understands the new catalog: *"show the ten streaming apps"*,
+*"show applications that support torrent playback"*, *"show applications that
+support downloads"*, *"set up Stremio"*, *"install recommended components for
+vlc"*, *"show Jellyfin add-ons"*.
+
+Details: [docs/SIDELOAD.md](docs/SIDELOAD.md) · [docs/RELEASE-1.3.0.md](docs/RELEASE-1.3.0.md)
+
+---
+
+## 0.2 What was new in 1.2.0 — SIDELOAD
+
+A second sidebar tab, **Sideload**, shows five featured streaming applications as
+cards with their real state on your Cube:
+
+| Application | Add-ons | Skins | Source |
+| --- | --- | --- | --- |
+| Stremio | manifest add-ons | appearance settings only | stremio.com Android TV APK |
+| Kodi | official repositories | **official skins** | mirrors.kodi.tv |
+| Tubi | no | no | Fire TV Appstore |
+| Pluto TV | no | no | Fire TV Appstore |
+| Plex | no (server plug-ins are not app add-ons) | appearance settings only | Fire TV Appstore |
+
+Each card reports name, content types, installed version, compatibility, source,
+add-on support, skin support and the date the research was checked, and offers
+only the actions that are real: **INSTALL / UPDATE / OPEN STORE / OPEN /
+CONFIGURE / ADD-ONS / SKINS / UNINSTALL / VIEW DETAILS**.
+
+Every install is resolved from the official source at refresh time, validated
+(package id, architecture, minimum API, signature block), approved by you in a
+dialog, installed through ADB, and then verified from the package manager.
+
+There is also **INSTALL CUSTOM APK** (inspect, review permissions and
+compatibility, approve, install, verify) and the whole catalog can be invoked
+from Talk to Manager — *"install Stremio"*, *"update my streaming applications"*,
+*"show available Kodi skins"*.
+
+Details: [docs/SIDELOAD.md](docs/SIDELOAD.md)
+
+---
+
+## 0. What is new in 1.1.0 — TALK TO MANAGER
+
+The first item in the sidebar is now **Talk to Manager**: type an instruction, or press
+**SPEAK** and talk, and the manager performs it through its own ADB engine.
+
+1. It interprets the sentence locally (`app/assistant/nlu.py`).
+2. It builds a typed plan (`app/assistant/planner.py`).
+3. It runs the **read-only** research and shows the facts it found.
+4. It waits for your approval in a real confirmation dialog.
+5. It executes only approved, whitelisted capabilities.
+6. It re-reads the device and reports what actually happened.
+
+Supported requests include: check the device, list installed apps, open an app, check
+Kodi, update Kodi to the newest **stable** build, and prepare a Kodi dashboard (skin
+research, download, staging, install instructions, verification).
+
+Speech recognition uses the Windows speech engine, locally, with no package install and
+no cloud service. If no microphone or recogniser is present the page says so and typing
+keeps working.
+
+Full details, including the honest limits, are in
+[docs/TALK-TO-MANAGER.md](docs/TALK-TO-MANAGER.md).
+
+---
+
+## 1. Installation & Running
+
+### Option A — Windows Installer (Recommended)
+1. Download **`Fire-TV-Cube-Manager-v1.6.0-Windows-Installer.zip`** from the
+   [Releases page](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases).
+2. Extract the archive and double-click **`Install.cmd`**.
+3. The installer copies the app to `%LOCALAPPDATA%\Programs\Fire TV Cube Manager`,
+   creates Start Menu and Desktop shortcuts, registers a standard Windows **Apps & Features**
+   uninstaller (`Uninstall.cmd`), and can automatically download official Android SDK
+   Platform Tools (`adb.exe`) if ADB is not already installed.
+
+### Option B — Portable Single-File Executable
+1. Download **`Fire-TV-Cube-Manager-v1.6.0-Windows-Portable.exe`** from
+   [Releases](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases).
+2. Double-click it to run directly with zero installation.
+
+### Option C — Run from Source / Contribute
+1. Clone the repository:
+   ```bash
+   git clone https://github.com/MeatHead427/Fire-TV-Cube-Manager.git
+   cd Fire-TV-Cube-Manager
+   ```
+2. Double-click **`run.cmd`** (or run `python main.py`). The app uses **only the Python
+   standard library** — no `pip install` packages are required to run it.
+3. To build a standalone Windows executable yourself, run **`build_exe.cmd`**
+   (requires `pyinstaller`).
+
+---
+
+## 2. Connecting to your Fire TV Cube
+
+1. On the Fire TV Cube remote: **Settings → My Fire TV → About**.
+2. Highlight the device name and press the remote **7 times** to reveal Developer Options.
+3. Open **Settings → My Fire TV → Developer Options** and turn **ADB Debugging** on.
+4. Note the IP address under **Settings → Network** (for example `192.168.1.50`).
+5. In the application press **FIND MY FIRE TV CUBE**. It scans your local network for
+   devices that accept ADB connections and lists them, most likely first.
+6. Select your Cube and press **CONNECT TO SELECTED** (or use **ENTER ADDRESS MANUALLY**).
+7. The television shows **“Allow USB debugging?”** — choose **Allow** and tick
+   *Always allow from this computer*.
+
+The connection indicator turns **green** once the Cube answers.
+
+| Indicator | Meaning |
+|---|---|
+| 🟢 Green | Connected and authorised — the device answered a real ADB command |
+| 🟡 Yellow | Connecting, or waiting for you to approve the prompt on the TV |
+| 🔴 Red | Disconnected or not authorised |
+
+If your Cube has never had Developer Options enabled, the dashboard keeps these
+instructions on screen until the connection succeeds.
+
+---
+
+## 3. What each screen does
+
+### Dashboard
+Connection state, model, Fire OS version, storage, RAM, uptime, IP address and network
+details, plus one-click access to every other screen. Anything the device does not report
+is shown as *Not reported* rather than being guessed.
+
+### Device Information
+Every property read from the device: model code, generation, codename, Android API level,
+build fingerprint, CPU architecture, memory, storage, interfaces, Wi-Fi signal, masked
+serial number. The bottom card lists exactly which measurements the device refused to
+provide.
+
+### Installed Apps
+The complete package inventory: user apps, Amazon apps, system apps, sideloaded apps,
+disabled apps and packages removed for the current user.
+
+* Search by application name or package id.
+* Filter: **ALL / USER-INSTALLED / AMAZON / SYSTEM / SIDELOADED / DISABLED /
+  POTENTIALLY REMOVABLE / PROTECTED SYSTEM COMPONENTS**.
+* Click any column heading to sort.
+* Tick packages with the checkboxes, or use **SELECT ALL USER APPLICATIONS**
+  (protected components are never selected automatically).
+* Double-click a package for its full dossier, risk explanation and available actions.
+
+Names shown with **≈** are derived from the package id, because Fire OS does not expose
+application labels over ADB — the honest alternative to inventing names.
+
+### Safety classes
+| Colour | Meaning |
+|---|---|
+| 🟢 GREEN | Ordinary user application. Normal uninstall; reinstall from the Appstore or your APK. |
+| 🟡 YELLOW | System or optional component. Only reversible actions are offered: disable, remove for user 0, restore. |
+| 🔴 RED | Protected component (boot, launcher, settings, input, networking, accounts, DRM, ADB). No removal action exists. |
+| ⚪ GRAY | Not enough information to judge. Nothing is offered. |
+
+Classification uses the install path, package flags, installer, enabled state, the
+reference catalogue and how well the Fire OS version is understood — never “adb allowed
+it, so it must be safe”.
+
+### Interface Cleanup
+An honest feature matrix for your Fire OS version: what Amazon allows (disabling apps to
+hide tiles, reducing background activity, opening settings) and what it does not
+(replacing the launcher, removing recommendations, startup behaviour). Every tool here is
+reversible.
+
+### Storage
+Total/used/available space, applications sorted by size, cache sizes where the device
+reports them, and a safe **CLEAN CACHES** action (`pm trim-caches`). Application data is
+never cleared.
+
+### Device Tools
+APK inspection and installation (package name, version, minimum Android version, CPU
+architectures, signature files, compatibility warnings), launching an app, read-only
+diagnostics, and an advanced ADB console that asks for confirmation before anything that
+could modify the device.
+
+### Change History
+Every attempted change with the exact command, exit code, the device's answer, the
+verification result and the recovery options. Export to CSV/JSON, and restore or
+re-enable a package where the device still supports it.
+
+---
+
+## 4. What this application deliberately does not do
+
+* No root, no `su`, no modified system partitions.
+* No disabling of ADB signature verification, no bypassing of package signatures.
+* No bypassing of Amazon security, DRM or licensing.
+* No removal of advertising that Fire OS protects.
+* No clearing of application data, personal files or streaming downloads.
+* No automatic selection or bulk removal of protected components.
+* No claim that a package was removed until the device has been re-read and confirms it.
+
+
+---
+
+## 5. Where your data lives
+
+Everything is written to `%LOCALAPPDATA%\FireTVCubeManager`:
+
+| Folder / file | Contents |
+|---|---|
+| `history.db` | SQLite change history (every command, result and verification) |
+| `inventories\` | Package inventory snapshots (JSON) taken before changes |
+| `exports\` | CSV/JSON change-history exports |
+| `logs\firetv-manager.log` | Rotating diagnostic log (1 MB × 3) |
+| `settings.json` | Window size, adb path, last device address |
+
+A package inventory is a list of installed packages — it is **not** a full device backup
+and cannot restore application data.
+
+---
+
+## 6. Troubleshooting
+
+**“adb.exe was not found.”**
+Run **`Install.cmd`** to let the installer download official Android Platform Tools, or open
+**Settings → Android Debug Bridge**, press **DETECT AUTOMATICALLY**, or browse to your
+`platform-tools\adb.exe` and press **SAVE & TEST**.
+
+**Discovery finds nothing.**
+Make sure *ADB Debugging* is on. Some routers isolate wireless clients (AP isolation);
+in that case use **ENTER ADDRESS MANUALLY** with the IP shown on the TV.
+
+**The status stays yellow (“Awaiting authorization”).**
+The TV is showing the permission dialog. Point the remote at the screen and choose
+**Allow** — the prompt disappears after a while and the request must be repeated.
+
+**“no devices/emulators found” or the connection drops.**
+Fire OS closes ADB when the Cube sleeps. Wake it with the remote and press **CONNECT**
+again (the monitor notices the drop and reports it).
+
+**A change reported “not verified”.**
+The command was sent but the device did not confirm the new state. Open **Change History**
+for the exact command, exit code and the device's reply; nothing is ever reported as
+removed unless the device was re-read.
+
+**The application closes with an error.**
+The message is in `%LOCALAPPDATA%\FireTVCubeManager\logs\firetv-manager.log`.
+
+**Every page looks empty.**
+Build 1.0.0 had a layout defect where the page container received no height. It is fixed in
+1.0.1 and guarded: 600 ms after start-up the application measures its own content area and,
+if it is smaller than 80 × 200 pixels, reports *“Layout problem”* instead of showing a
+silent blank window. If you ever see that message, the log line
+`Layout problem: the content area is only WxH` identifies the cause immediately.
+
+---
+
+## 7. Change log
+
+### 1.0.1 — GUI repair (current)
+* **Fixed:** the main content area collapsed to 1 pixel, so every page appeared blank even
+  though the sidebar, toolbar and status bar rendered. The row weight of the main frame
+  belonged to the (empty) busy strip at row 1 instead of the page container at row 2.
+* **Fixed:** the Change History page squeezed its detail and snapshot cards out of view;
+  it now uses the same scrolling body with fixed-height tables as the other pages.
+* **Added:** a start-up layout self-check that reports a collapsed content area instead of
+  failing silently. The check waits until the window is actually mapped and retries a few
+  times, so the first paint cannot trigger a false alarm.
+* **Added:** empty-state messages (“No history available yet…”, “No inventory snapshots
+  yet…”) so an empty database can never look like a blank page.
+* **Added:** horizontal scrolling in every table, so no column (for example Risk) can be
+  clipped on a narrow window.
+* **Added:** `dumpsys diskstats` support for the Fire OS 7 parallel-array layout
+  (`Package Names` / `App Sizes` / `App Data Sizes` / `Cache Sizes`), verified against the
+  user's Cube — per-application sizes now populate the Storage screen.
+* **Added:** model code `AFTR` (reported by the user's Cube) alongside the existing codes.
+* **Improved:** 63 automated tests, including GUI regression tests that assert mapped,
+  non-zero-size content on all eight pages.
+
+### 1.0.0 — first release
+Initial application: discovery, device dashboard, complete package inventory, risk
+classification, safe removal with confirmation and verification, interface cleanup,
+storage tools, APK tools, change history and settings.
+
+---
+
+## 8. For maintenance (developer notes)
+
+```
+main.py                     entry point (DPI awareness, settings, history, window)
+app/paths.py                private data folders
+app/settings.py             JSON settings + rotating log
+app/adbutil.py              adb discovery and command runner (never builds a shell string)
+app/discovery.py            ipconfig/ARP parsing, TCP probe of port 5555, mDNS
+app/deviceinfo.py           getprop/meminfo/df/ip/wifi parsers + DeviceSnapshot
+app/packages.py             pm/dumpsys parsers + PackageInfo + InventoryResult
+app/catalog.py              reference knowledge (model codes, known packages)
+app/cleaner.py              Clean My Fire TV presets, performance tweaks & remote keys
+app/risk.py                 GREEN/YELLOW/RED/GRAY classification engine
+app/operations.py           execution + verification + history recording
+app/apkmeta.py              binary AndroidManifest (AXML) reader + APK installer
+app/history.py              SQLite change history, inventory and CSV/JSON export
+app/controller.py           connection lifecycle, refresh, discovery, operations
+app/assistant/              Talk to Manager: nlu, planner, executor, ai
+app/kodi.py                 Kodi detection, official release/skin research, backup
+app/stremio.py              Stremio detection, backup parsing, Torrentio & redaction
+app/voice.py                local Windows speech recognition
+app/ui/...                  theme, widgets, window and the 11 application pages
+installer/                  Windows per-user installer & uninstaller
+tests/                      212+ tests: parsers, classifier, cleaner, AXML, history,
+                            Kodi/Stremio, assistant workflow and real GUI layout
+```
+
+Verify the build at any time:
+
+```
+python -m pytest tests -q
+```
+
+The GUI tests open a real Tk window, run the event loop and assert that the content
+container has a usable size and that representative controls on **every** page are mapped
+and sized. A page that exists but is invisible therefore fails the suite — which is
+exactly how the 1-pixel content-area defect of build 1.0.0 was caught.
+
+Design rules enforced in code:
+
+1. `AdbClient` always passes an argument list, never a hand-built shell string, and
+   suppresses console windows.
+2. The classifier refuses RED packages even if the interface asks (defence in depth).
+3. `DeviceOperations` re-reads `pm list packages` / `-d` after every change; a result is
+   only "verified" when the device agrees.
+4. A batch stops immediately if the device stops answering `echo ready`.
+5. Nothing writes to `/system`, no `su`, no `pm clear`, no signature bypass.
+
+---
+
+## 9. Contributing, License & Credits
+
+* **License:** Released under the [MIT License](LICENSE). Anyone is free to use, fork,
+  modify, and distribute this project.
+* **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, test
+  guidelines, and safety rules, and [SECURITY.md](SECURITY.md) for our privacy/security model.
+* **Designer & Maintainer:** Kenneth Smith ([MeatHead427](https://github.com/MeatHead427))
+  — built with Python, Tkinter/ttk, and the Android SDK Platform Tools for Windows.

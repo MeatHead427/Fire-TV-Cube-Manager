@@ -1,0 +1,13 @@
+# Fire TV Cube Manager - runtime requirements
+#
+# The application itself uses ONLY the Python standard library (tkinter, sqlite3,
+# subprocess, socket, zipfile, struct, json). Nothing needs to be installed.
+#
+# External requirement:
+#   Android SDK Platform Tools (adb.exe). The included Install.cmd can download
+#   official Platform Tools automatically, or point Settings -> "Android Debug Bridge"
+#   at an existing platform-tools\adb.exe.
+#
+# Development-only tools (optional, for running tests or building EXEs):
+#   pytest>=8.0            -> python -m pytest tests -q
+#   pyinstaller>=6.0       -> build_exe.cmd

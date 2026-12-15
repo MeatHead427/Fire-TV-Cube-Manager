@@ -1,0 +1,39 @@
+# Local developer logs, scratch scripts, and handoff notes
+_*
+DEVELOPMENT-HANDOFF.md
+
+# Build & release artifacts
+dist/
+dist-*/
+build/
+build-*/
+*.exe
+*.zip
+*.msi
+*.spec
+warn-*.txt
+SHA256SUMS.txt
+
+# Python bytecode, caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+env/
+*.egg-info/
+
+# Runtime & user data (never commit user databases, logs, or settings)
+*.db
+*.db-journal
+*.log
+settings.json
+catalog-state.json
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

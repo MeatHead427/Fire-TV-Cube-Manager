@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fire-tv-cube-manager"
+version = "1.6.0"
+description = "Windows desktop manager, safe debloater, optimizer, Kodi/Stremio manager, and virtual remote for Amazon Fire TV Cube over ADB"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+    { name = "Kenneth Smith (MeatHead427)" },
+]
+keywords = ["fire-tv", "fire-tv-cube", "adb", "debloat", "windows", "tkinter", "kodi", "stremio"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows :: Windows 10",
+    "Operating System :: Microsoft :: Windows :: Windows 11",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: System :: Systems Administration",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pyinstaller>=6.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/MeatHead427/Fire-TV-Cube-Manager"
+Repository = "https://github.com/MeatHead427/Fire-TV-Cube-Manager"
+Issues = "https://github.com/MeatHead427/Fire-TV-Cube-Manager/issues"
+
+[project.gui-scripts]
+firetv-cube-manager = "main:main"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
