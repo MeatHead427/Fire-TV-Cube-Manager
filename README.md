@@ -221,19 +221,32 @@ Full details, including the honest limits, are in
 
 ---
 
-## 2. Connecting to your Fire TV Cube
+## 2. Enabling Developer Mode & Connecting (Fire TV Cube & Fire TV Stick)
 
-1. On the Fire TV Cube remote: **Settings → My Fire TV → About**.
-2. Highlight the device name and press the remote **7 times** to reveal Developer Options.
-3. Open **Settings → My Fire TV → Developer Options** and turn **ADB Debugging** on.
-4. Note the IP address under **Settings → Network** (for example `192.168.1.50`).
-5. In the application press **FIND MY FIRE TV CUBE**. It scans your local network for
-   devices that accept ADB connections and lists them, most likely first.
-6. Select your Cube and press **CONNECT TO SELECTED** (or use **ENTER ADDRESS MANUALLY**).
-7. The television shows **“Allow USB debugging?”** — choose **Allow** and tick
-   *Always allow from this computer*.
+Amazon hides Developer Options by default on Fire OS 7 and Fire OS 8. Follow these steps once on your **Fire TV Cube** or **Fire TV Stick** (including Lite, HD, 4K, and 4K Max models):
 
-The connection indicator turns **green** once the Cube answers.
+### Step 1 — Unlock Developer Mode
+1. On your Fire TV remote, open **Settings** (gear icon) → **My Fire TV** *(labeled **Device & Software** on some Fire TV sets)* → **About**.
+2. Highlight the top row showing your device name (**Fire TV Cube**, **Fire TV Stick**, **Fire TV Stick 4K**, or **Fire TV Stick 4K Max**).
+3. Press the **Select** (center circle) button **7 times quickly** until the screen displays **"No need, you are already a developer."**
+
+### Step 2 — Enable ADB Debugging (and Optional Unknown Apps)
+1. Press **Back** once to return to **My Fire TV** — **Developer Options** now appears in the menu.
+2. Open **Developer Options** and turn **ADB Debugging** **ON**.
+3. *(Optional for TV-side APK installers)* Under **Install unknown apps** (or **Apps from Unknown Sources** on older Fire OS), allow any downloader app you install directly on the TV. *(Sideloading directly from this Windows PC over ADB works immediately as soon as **ADB Debugging** is **ON**.)*
+
+### Step 3 — Find Your Fire TV's IP Address *(Optional — Auto-Discovery Works Too)*
+1. Open **Settings → My Fire TV → About → Network** (or highlight your Wi-Fi network under **Settings → Network** and press **Play/Pause**).
+2. Note the **IP Address** (for example `192.168.1.50`). Make sure your Windows PC and Fire TV device are on the **same Wi-Fi / LAN network** (not a guest Wi-Fi with client isolation).
+
+### Step 4 — Connect & Approve on Your TV
+1. In Fire TV Cube Manager, click **FIND MY FIRE TV CUBE** to scan your local subnet (or click **ENTER ADDRESS MANUALLY** and enter the IP address).
+2. Select your device and click **CONNECT TO SELECTED**.
+3. Watch your television screen for the prompt **“Allow USB debugging?”** — tick **Always allow from this computer** and choose **Allow** / **OK**.
+
+> **Troubleshooting:** If the prompt does not appear or ADB reports connection refused, toggle **ADB Debugging** **OFF** and back **ON** inside **Developer Options**, then confirm your PC and Fire TV are on the same router/subnet.
+
+The connection indicator turns **green** once your Fire TV answers.
 
 | Indicator | Meaning |
 |---|---|
@@ -241,8 +254,8 @@ The connection indicator turns **green** once the Cube answers.
 | 🟡 Yellow | Connecting, or waiting for you to approve the prompt on the TV |
 | 🔴 Red | Disconnected or not authorised |
 
-If your Cube has never had Developer Options enabled, the dashboard keeps these
-instructions on screen until the connection succeeds.
+If your Fire TV has never had Developer Options enabled, the dashboard keeps these
+instructions on screen until the connection succeeds (and **DEVELOPER MODE GUIDE** stays available anytime).
 
 ---
 

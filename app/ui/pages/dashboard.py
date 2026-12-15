@@ -10,7 +10,7 @@ from ...controller import ConnectionState, Event
 from ...formatting import human_bytes, human_duration, human_kb
 from ..theme import COLORS
 from ..widgets import (Card, KeyValueGrid, ScrollFrame, SectionHeading, StatTile,
-                       StatusPill)
+                       StatusPill, show_info)
 from . import BasePage
 
 SUMMARY_KEYS = (
@@ -18,6 +18,25 @@ SUMMARY_KEYS = (
     "Android API level", "Firmware build", "CPU architecture", "Installed RAM",
     "Total storage", "Used storage", "Available storage", "IP address",
     "Connection status", "Device uptime", "Network", "Serial (masked)",
+)
+
+DEVELOPER_MODE_GUIDE = (
+    "Follow these steps once on your Fire TV Cube or Fire TV Stick (all generations):\n\n"
+    "1.  Unlock Developer Mode (hidden by default on Fire OS 7 / 8):\n"
+    "    \u2022 Open  Settings \u2192 My Fire TV  (or Device & Software) \u2192 About.\n"
+    "    \u2022 Highlight your device name (Fire TV Cube / Fire TV Stick) and press "
+    "Select (center button) 7 times quickly until you see 'No need, you are already a developer.'\n\n"
+    "2.  Enable ADB Debugging:\n"
+    "    \u2022 Press Back once and open the new  Developer Options  menu.\n"
+    "    \u2022 Turn  ADB Debugging  ON.\n"
+    "    \u2022 Optional: enable  Install unknown apps  only if you also sideload via TV apps.\n\n"
+    "3.  Find Your IP Address (optional \u2014 auto-discovery also scans your LAN):\n"
+    "    \u2022 Open  Settings \u2192 My Fire TV \u2192 About \u2192 Network  (for example 192.168.1.50).\n\n"
+    "4.  Connect & Approve on TV:\n"
+    "    \u2022 Click FIND MY FIRE TV CUBE (or CONNECT), pick your device, then tick "
+    "'Always allow from this computer' and press Allow on the TV prompt.\n\n"
+    "Tip: Your PC and Fire TV must be on the same Wi-Fi/LAN network (not a guest Wi-Fi). "
+    "Nothing changes on your device until you review and confirm an action."
 )
 
 
@@ -60,7 +79,7 @@ class DashboardPage(BasePage):
         row.pack(fill="x")
         self.pill = StatusPill(row, theme)
         self.pill.pack(side="left")
-        self.conn_hint = tk.Label(row, text="Not connected to a Fire TV Cube.",
+        self.conn_hint = tk.Label(row, text="Not connected to a Fire TV Cube or Fire TV Stick.",
                                   bg=COLORS["surface"], fg=COLORS["text_dim"],
                                   font=theme.base, anchor="w", justify="left",
                                   wraplength=theme.px(560))
@@ -76,7 +95,11 @@ class DashboardPage(BasePage):
                                    command=self.app.ui_find_device)
         self.btn_refresh = ttk.Button(buttons, text="REFRESH", style="TButton",
                                       command=self.app.ui_refresh_all)
-        for button in (self.btn_connect, self.btn_disconnect, self.btn_find, self.btn_refresh):
+        self.btn_dev_guide = ttk.Button(
+            buttons, text="DEVELOPER MODE GUIDE", style="Ghost.TButton",
+            command=self._show_dev_mode_guide)
+        for button in (self.btn_connect, self.btn_disconnect, self.btn_find,
+                       self.btn_refresh, self.btn_dev_guide):
             button.pack(side="left", padx=(0, theme.px(8)))
 
         self.adb_label = tk.Label(conn.body, text="", bg=COLORS["surface"],
@@ -146,26 +169,21 @@ class DashboardPage(BasePage):
                 row=index // 3, column=index % 3, sticky="ew",
                 padx=(0, theme.px(8)), pady=theme.px(4))
         # ----------------------------------------------------------- help card
-        self.help_card = Card(body, theme, "Connecting for the first time")
+        self.help_card = Card(
+            body, theme,
+            "How to Enable Developer Mode & Connect (Fire TV Cube / Fire TV Stick)")
         self.help_card.pack(fill="x", padx=pad, pady=(0, theme.px(20)))
-        help_text = (
-            "1.  On the Fire TV Cube remote, open  Settings  \u2192  My Fire TV  \u2192  About.\n"
-            "2.  Highlight the device name and press the remote 7 times to reveal "
-            "Developer Options.\n"
-            "3.  Open  Settings  \u2192  My Fire TV  \u2192  Developer Options  and turn on  "
-            "ADB Debugging.\n"
-            "4.  Note the IP address under  Settings  \u2192  Network  (for example "
-            "192.168.1.50).\n"
-            "5.  Press FIND MY FIRE TV CUBE here, choose your device, then approve the "
-            "'Allow USB debugging?' prompt on the television.\n\n"
-            "The computer and the Fire TV Cube must be on the same network. Nothing on the "
-            "device is changed until you review and confirm an action."
-        )
-        tk.Label(self.help_card.body, text=help_text, bg=COLORS["surface"],
+        tk.Label(self.help_card.body, text=DEVELOPER_MODE_GUIDE, bg=COLORS["surface"],
                  fg=COLORS["text_dim"], font=theme.base, justify="left", anchor="w",
                  wraplength=theme.px(980)).pack(anchor="w")
 
     # ------------------------------------------------------------------ render
+    def _show_dev_mode_guide(self) -> None:
+        show_info(
+            self.app, self.theme,
+            "How to Enable Developer Mode (Fire TV Cube & Fire TV Stick)",
+            DEVELOPER_MODE_GUIDE,
+        )
     def _on_quick_preset_changed(self, _event=None) -> None:
         preset = cleaner.get_preset(self.quick_clean_var.get())
         self.quick_clean_desc.configure(text=preset.description)
@@ -202,7 +220,7 @@ class DashboardPage(BasePage):
         }
         self.pill.set(state.label, colors.get(state, COLORS["gray"]))
         self.conn_hint.configure(
-            text=controller.message or "Not connected to a Fire TV Cube.")
+            text=controller.message or "Not connected to a Fire TV Cube or Fire TV Stick.")
         self.adb_label.configure(
             text=f"ADB: {controller.adb_path or 'not found'}    |    "
                  f"{controller.adb_version()}")
