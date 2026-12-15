@@ -63,7 +63,7 @@ class ManagerPage(BasePage):
 
         entry_card = Card(outer, theme, padding=12)
         entry_card.grid(row=1, column=0, sticky="ew", pady=(theme.px(8), 0))
-        self.input = tk.Text(entry_card.body, height=5, wrap="word",
+        self.input = tk.Text(entry_card.body, height=3, wrap="word",
                              bg=COLORS["surface_alt"], fg=COLORS["text"],
                              insertbackground=COLORS["text"], relief="flat",
                              font=theme.font(12), padx=theme.px(8),
@@ -95,13 +95,19 @@ class ManagerPage(BasePage):
         panes.grid_columnconfigure(1, weight=2)
         panes.grid_rowconfigure(0, weight=1)
 
-        left = Card(panes, theme, title="Conversation", padding=12)
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, theme.px(10)))
-        self.transcript = tk.Text(left.body, wrap="word", bg=COLORS["surface"],
-                                  fg=COLORS["text_dim"], relief="flat",
-                                  font=theme.base, padx=theme.px(4),
-                                  pady=theme.px(4), highlightthickness=0,
-                                  state="disabled")
+        left_col = tk.Frame(panes, bg=COLORS["bg"])
+        left_col.grid(row=0, column=0, sticky="nsew", padx=(0, theme.px(10)))
+        left_col.grid_columnconfigure(0, weight=1)
+        left_col.grid_rowconfigure(0, weight=3)
+        left_col.grid_rowconfigure(1, weight=2)
+
+        left = Card(left_col, theme, title="Conversation", padding=10)
+        left.grid(row=0, column=0, sticky="nsew")
+        self.transcript = tk.Text(left.body, height=5, wrap="word",
+                                  bg=COLORS["surface"], fg=COLORS["text_dim"],
+                                  relief="flat", font=theme.base,
+                                  padx=theme.px(4), pady=theme.px(4),
+                                  highlightthickness=0, state="disabled")
         scroll = ttk.Scrollbar(left.body, orient="vertical",
                                command=self.transcript.yview)
         self.transcript.configure(yscrollcommand=scroll.set)
@@ -114,10 +120,22 @@ class ManagerPage(BasePage):
                 kind, foreground=colour,
                 font=theme.bold if kind == "Manager" else theme.base)
 
+        log_card = Card(left_col, theme, title="Installation activity log", padding=10)
+        log_card.grid(row=1, column=0, sticky="nsew", pady=(theme.px(10), 0))
+        self.log = tk.Text(log_card.body, height=4, wrap="word",
+                           bg=COLORS["surface_alt"], fg=COLORS["text_dim"],
+                           relief="flat", font=theme.mono, padx=theme.px(6),
+                           pady=theme.px(4), highlightthickness=0, state="disabled")
+        log_scroll = ttk.Scrollbar(log_card.body, orient="vertical",
+                                   command=self.log.yview)
+        self.log.configure(yscrollcommand=log_scroll.set)
+        self.log.pack(side="left", fill="both", expand=True)
+        log_scroll.pack(side="right", fill="y")
 
         right = tk.Frame(panes, bg=COLORS["bg"])
         right.grid(row=0, column=1, sticky="nsew")
         right.grid_columnconfigure(0, weight=1)
+        right.grid_rowconfigure(1, weight=1)
 
         status_card = Card(right, theme, title="Current task", padding=12)
         status_card.grid(row=0, column=0, sticky="ew")
@@ -152,22 +170,8 @@ class ManagerPage(BasePage):
             plan_card.body,
             [("n", "#", 30, "center"), ("step", "Operation", 236, "w"),
              ("phase", "Type", 100, "w"), ("status", "Status", 92, "w")],
-            theme, height=7)
+            theme, height=5)
         self.table.pack(fill="both", expand=True)
-
-        log_card = Card(right, theme, title="Installation activity log", padding=10)
-        log_card.grid(row=2, column=0, sticky="nsew", pady=(theme.px(10), 0))
-        self.log = tk.Text(log_card.body, height=7, wrap="word",
-                           bg=COLORS["surface_alt"], fg=COLORS["text_dim"],
-                           relief="flat", font=theme.mono, padx=theme.px(6),
-                           pady=theme.px(4), highlightthickness=0, state="disabled")
-        log_scroll = ttk.Scrollbar(log_card.body, orient="vertical",
-                                   command=self.log.yview)
-        self.log.configure(yscrollcommand=log_scroll.set)
-        self.log.pack(side="left", fill="both", expand=True)
-        log_scroll.pack(side="right", fill="y")
-        right.grid_rowconfigure(1, weight=1)
-        right.grid_rowconfigure(2, weight=1)
 
         self._append("Manager", "Ready. Try \u201cClean my Fire TV\u201d, \u201cSet up the "
                                 "best Kodi dashboard with a skin\u201d, or type \u201chelp\u201d.")

@@ -113,14 +113,16 @@ class ToolsPage(BasePage):
                        command=lambda k=key: self.send_remote_key(k)).pack(
                 side="left", padx=(0, theme.px(6)))
 
+        action_row = tk.Frame(right_controls, bg=COLORS["surface"])
+        action_row.pack(fill="x", pady=(theme.px(6), 0))
         self.screenshot_button = ttk.Button(
-            media_row, text="TAKE TV SCREENSHOT", style="TButton",
+            action_row, text="TAKE TV SCREENSHOT", style="TButton",
             command=self.take_screenshot)
-        self.screenshot_button.pack(side="left", padx=(theme.px(6), 0))
+        self.screenshot_button.pack(side="left", padx=(0, theme.px(8)))
         self.reboot_button = ttk.Button(
-            media_row, text="REBOOT FIRE TV", style="Danger.TButton",
+            action_row, text="REBOOT FIRE TV", style="Danger.TButton",
             command=self.reboot_device)
-        self.reboot_button.pack(side="left", padx=(theme.px(6), 0))
+        self.reboot_button.pack(side="left")
 
         text_row = tk.Frame(right_controls, bg=COLORS["surface"])
         text_row.pack(fill="x", pady=(theme.px(8), 0))
