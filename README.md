@@ -4,12 +4,14 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform: Windows 10/11](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=flat-square)](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square)](pyproject.toml)
+[![Support on Ko-fi](https://img.shields.io/badge/Support-Ko--fi-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/meathead427)
 
 A Windows desktop application that connects to your own Amazon Fire TV Cube and lets you
 inspect, manage, organise and safely clean it up — without typing ADB commands.
 
 **Designer:** Kenneth Smith  
 **GitHub Handle:** [MeatHead427](https://github.com/MeatHead427)  
+**Support / Donate:** [Ko-fi (meathead427)](https://ko-fi.com/meathead427)  
 **Version:** 1.6.0 (Clean My Fire TV, Optimizer & Code Audit)  
 **License:** [MIT](LICENSE) — open source and free to fork, modify, and contribute  
 **Built for:** Windows 10 / 11 · Python 3.10+ (stdlib only) · ADB (Android SDK Platform Tools)
@@ -459,5 +461,6 @@ Design rules enforced in code:
   modify, and distribute this project.
 * **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, test
   guidelines, and safety rules, and [SECURITY.md](SECURITY.md) for our privacy/security model.
+* **Support the Project:** If Fire TV Cube Manager saved you time, tips are welcome on [Ko-fi](https://ko-fi.com/meathead427).
 * **Designer & Maintainer:** Kenneth Smith ([MeatHead427](https://github.com/MeatHead427))
   — built with Python, Tkinter/ttk, and the Android SDK Platform Tools for Windows.
