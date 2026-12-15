@@ -13,6 +13,7 @@ build-*/
 *.spec
 warn-*.txt
 SHA256SUMS.txt
+youtube-short/
 
 # Python bytecode, caches & virtual environments
 __pycache__/
