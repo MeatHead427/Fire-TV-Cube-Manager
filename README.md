@@ -240,7 +240,7 @@ Amazon hides Developer Options by default on Fire OS 7 and Fire OS 8. Follow the
 2. Note the **IP Address** (for example `192.168.1.50`). Make sure your Windows PC and Fire TV device are on the **same Wi-Fi / LAN network** (not a guest Wi-Fi with client isolation).
 
 ### Step 4 — Connect & Approve on Your TV
-1. In Fire TV Cube Manager, click **FIND MY FIRE TV CUBE** to scan your local subnet (or click **ENTER ADDRESS MANUALLY** and enter the IP address).
+1. In Fire TV Cube Manager, click **FIND MY FIRE TV** to scan your local subnet (or click **ENTER ADDRESS MANUALLY** and enter the IP address).
 2. Select your device and click **CONNECT TO SELECTED**.
 3. Watch your television screen for the prompt **“Allow USB debugging?”** — tick **Always allow from this computer** and choose **Allow** / **OK**.
 
@@ -254,8 +254,9 @@ The connection indicator turns **green** once your Fire TV answers.
 | 🟡 Yellow | Connecting, or waiting for you to approve the prompt on the TV |
 | 🔴 Red | Disconnected or not authorised |
 
-If your Fire TV has never had Developer Options enabled, the dashboard keeps these
-instructions on screen until the connection succeeds (and **DEVELOPER MODE GUIDE** stays available anytime).
+If your Fire TV has never had Developer Options enabled, the main Dashboard keeps the
+Developer Mode checklist displayed right beside the **Connection** buttons until you
+connect (and **DEVELOPER MODE GUIDE** stays available anytime).
 
 ---
 

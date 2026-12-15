@@ -33,10 +33,21 @@ DEVELOPER_MODE_GUIDE = (
     "3.  Find Your IP Address (optional \u2014 auto-discovery also scans your LAN):\n"
     "    \u2022 Open  Settings \u2192 My Fire TV \u2192 About \u2192 Network  (for example 192.168.1.50).\n\n"
     "4.  Connect & Approve on TV:\n"
-    "    \u2022 Click FIND MY FIRE TV CUBE (or CONNECT), pick your device, then tick "
+    "    \u2022 Click FIND MY FIRE TV (or CONNECT), pick your device, then tick "
     "'Always allow from this computer' and press Allow on the TV prompt.\n\n"
     "Tip: Your PC and Fire TV must be on the same Wi-Fi/LAN network (not a guest Wi-Fi). "
     "Nothing changes on your device until you review and confirm an action."
+)
+
+DEVELOPER_MODE_SUMMARY = (
+    "1. Unlock Developer Mode (Fire OS 7 / 8):\n"
+    "   Settings \u2192 My Fire TV \u2192 About \u2192 highlight Fire TV Cube / Stick "
+    "and press Select (center button) 7\u00d7 quickly.\n\n"
+    "2. Turn on ADB Debugging:\n"
+    "   Press Back \u2192 Developer Options \u2192 ADB Debugging ON.\n\n"
+    "3. Same Wi-Fi / LAN & Approve on TV:\n"
+    "   Click FIND MY FIRE TV on the left (or check IP under My Fire TV "
+    "\u2192 About \u2192 Network), then press Allow on the TV prompt."
 )
 
 
@@ -54,7 +65,8 @@ class DashboardPage(BasePage):
         header = tk.Frame(body, bg=COLORS["bg"])
         header.pack(fill="x", padx=pad, pady=(pad, theme.px(10)))
         SectionHeading(header, theme, "Dashboard",
-                       "Everything about your Fire TV Cube in one place.").pack(anchor="w")
+                       "Everything about your Fire TV Cube or Fire TV Stick in one place.").pack(
+            anchor="w")
 
         # ---------------------------------------------------------- stat row
         stats = tk.Frame(body, bg=COLORS["bg"])
@@ -72,40 +84,77 @@ class DashboardPage(BasePage):
             tile.grid(row=0, column=index, sticky="nsew",
                       padx=(0 if index == 0 else theme.px(10), 0))
 
-        # -------------------------------------------------------- connection
-        conn = Card(body, theme, "Connection")
-        conn.pack(fill="x", padx=pad, pady=(0, theme.px(12)))
-        row = tk.Frame(conn.body, bg=COLORS["surface"])
+        # -------------------------------------------- connection + dev mode strip
+        conn_strip = tk.Frame(body, bg=COLORS["bg"])
+        conn_strip.pack(fill="x", padx=pad, pady=(0, theme.px(12)))
+        conn_strip.grid_columnconfigure(0, weight=5, uniform="conn_pair")
+        conn_strip.grid_columnconfigure(1, weight=5, uniform="conn_pair")
+        conn_strip.grid_rowconfigure(0, weight=1)
+
+        self.conn_card = Card(conn_strip, theme, "Connection")
+        self.conn_card.grid(row=0, column=0, sticky="nsew")
+        row = tk.Frame(self.conn_card.body, bg=COLORS["surface"])
         row.pack(fill="x")
         self.pill = StatusPill(row, theme)
         self.pill.pack(side="left")
         self.conn_hint = tk.Label(row, text="Not connected to a Fire TV Cube or Fire TV Stick.",
                                   bg=COLORS["surface"], fg=COLORS["text_dim"],
                                   font=theme.base, anchor="w", justify="left",
-                                  wraplength=theme.px(560))
-        self.conn_hint.pack(side="left", padx=(theme.px(14), 0), fill="x", expand=True)
+                                  wraplength=theme.px(300))
+        self.conn_hint.pack(side="left", padx=(theme.px(12), 0), fill="x", expand=True)
+        row.bind(
+            "<Configure>",
+            lambda e: self.conn_hint.configure(
+                wraplength=max(theme.px(160), e.width - self.pill.winfo_reqwidth() - theme.px(24))
+            ),
+        )
 
-        buttons = tk.Frame(conn.body, bg=COLORS["surface"])
-        buttons.pack(fill="x", pady=(theme.px(12), 0))
-        self.btn_connect = ttk.Button(buttons, text="CONNECT", style="Accent.TButton",
+        btn_row_1 = tk.Frame(self.conn_card.body, bg=COLORS["surface"])
+        btn_row_1.pack(fill="x", pady=(theme.px(12), 0))
+        self.btn_connect = ttk.Button(btn_row_1, text="CONNECT", style="Accent.TButton",
                                       command=self.app.ui_connect)
-        self.btn_disconnect = ttk.Button(buttons, text="DISCONNECT", style="Ghost.TButton",
-                                         command=self.app.ui_disconnect)
-        self.btn_find = ttk.Button(buttons, text="FIND MY FIRE TV CUBE", style="TButton",
+        self.btn_find = ttk.Button(btn_row_1, text="FIND MY FIRE TV", style="TButton",
                                    command=self.app.ui_find_device)
-        self.btn_refresh = ttk.Button(buttons, text="REFRESH", style="TButton",
-                                      command=self.app.ui_refresh_all)
-        self.btn_dev_guide = ttk.Button(
-            buttons, text="DEVELOPER MODE GUIDE", style="Ghost.TButton",
-            command=self._show_dev_mode_guide)
-        for button in (self.btn_connect, self.btn_disconnect, self.btn_find,
-                       self.btn_refresh, self.btn_dev_guide):
+        self.btn_disconnect = ttk.Button(btn_row_1, text="DISCONNECT", style="Ghost.TButton",
+                                         command=self.app.ui_disconnect)
+        for button in (self.btn_connect, self.btn_find, self.btn_disconnect):
             button.pack(side="left", padx=(0, theme.px(8)))
 
-        self.adb_label = tk.Label(conn.body, text="", bg=COLORS["surface"],
+        btn_row_2 = tk.Frame(self.conn_card.body, bg=COLORS["surface"])
+        btn_row_2.pack(fill="x", pady=(theme.px(8), 0))
+        self.btn_refresh = ttk.Button(btn_row_2, text="REFRESH", style="TButton",
+                                      command=self.app.ui_refresh_all)
+        self.btn_dev_guide = ttk.Button(
+            btn_row_2, text="DEVELOPER MODE GUIDE", style="Ghost.TButton",
+            command=self._show_dev_mode_guide)
+        for button in (self.btn_refresh, self.btn_dev_guide):
+            button.pack(side="left", padx=(0, theme.px(8)))
+
+        self.adb_label = tk.Label(self.conn_card.body, text="", bg=COLORS["surface"],
                                   fg=COLORS["text_muted"], font=theme.small, anchor="w",
-                                  justify="left")
+                                  justify="left", wraplength=theme.px(420))
         self.adb_label.pack(fill="x", pady=(theme.px(10), 0))
+        self.conn_card.body.bind(
+            "<Configure>",
+            lambda e: self.adb_label.configure(
+                wraplength=max(theme.px(220), e.width - theme.px(12))
+            ),
+        )
+
+        self.help_card = Card(
+            conn_strip, theme, "Enable Developer Mode (Fire TV Cube / Stick)")
+        self.help_card.grid(row=0, column=1, sticky="nsew", padx=(theme.px(12), 0))
+        self.help_label = tk.Label(
+            self.help_card.body, text=DEVELOPER_MODE_SUMMARY, bg=COLORS["surface"],
+            fg=COLORS["text_dim"], font=theme.small, justify="left", anchor="w",
+            wraplength=theme.px(420))
+        self.help_label.pack(fill="both", expand=True, anchor="nw")
+        self.help_card.body.bind(
+            "<Configure>",
+            lambda e: self.help_label.configure(
+                wraplength=max(theme.px(240), e.width - theme.px(12))
+            ),
+        )
 
         # ----------------------------------------------------------- summary
         summary = Card(body, theme, "Device summary")
@@ -168,14 +217,6 @@ class DashboardPage(BasePage):
                        command=(lambda p=page: self.app.show_page(p))).grid(
                 row=index // 3, column=index % 3, sticky="ew",
                 padx=(0, theme.px(8)), pady=theme.px(4))
-        # ----------------------------------------------------------- help card
-        self.help_card = Card(
-            body, theme,
-            "How to Enable Developer Mode & Connect (Fire TV Cube / Fire TV Stick)")
-        self.help_card.pack(fill="x", padx=pad, pady=(0, theme.px(20)))
-        tk.Label(self.help_card.body, text=DEVELOPER_MODE_GUIDE, bg=COLORS["surface"],
-                 fg=COLORS["text_dim"], font=theme.base, justify="left", anchor="w",
-                 wraplength=theme.px(980)).pack(anchor="w")
 
     # ------------------------------------------------------------------ render
     def _show_dev_mode_guide(self) -> None:
@@ -230,10 +271,12 @@ class DashboardPage(BasePage):
         self.btn_disconnect.configure(
             state="normal" if state != ConnectionState.DISCONNECTED else "disabled")
         if state == ConnectionState.CONNECTED:
-            self.help_card.pack_forget()
+            self.help_card.grid_remove()
+            self.conn_card.grid_configure(columnspan=2)
         else:
-            self.help_card.pack(fill="x", padx=self.page_padding(),
-                                pady=(0, self.theme.px(20)))
+            self.conn_card.grid_configure(columnspan=1)
+            self.help_card.grid(
+                row=0, column=1, sticky="nsew", padx=(self.theme.px(12), 0))
 
         snapshot = controller.snapshot
         inventory = controller.inventory
