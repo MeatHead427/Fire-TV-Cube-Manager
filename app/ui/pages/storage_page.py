@@ -9,7 +9,7 @@ from ...controller import Event
 from ...formatting import human_bytes
 from ..theme import COLORS
 from ..widgets import (Card, DataTable, ScrollFrame, SectionHeading, StatTile,
-                       ask_confirm, async_call, show_info)
+                       ask_confirm, async_call, show_error, show_info)
 from . import BasePage
 
 
@@ -70,8 +70,39 @@ class StoragePage(BasePage):
             theme, height=14)
         self.table.pack(fill="both", expand=True)
 
-        notes = Card(body, theme, "What cleaning does \u2014 and does not do")
-        notes.pack(fill="x", padx=pad, pady=(0, theme.px(20)))
+        notes = Card(body, theme, "Leftover APKs, XAPKs & Large Files (/sdcard)",
+                     "Safe user folders only: Download, Downloader, Movies, Documents",
+                     accent_color=COLORS["yellow"])
+        notes.pack(fill="x", padx=pad, pady=(0, theme.px(12)))
+        junk_bar = tk.Frame(notes.body, bg=COLORS["surface"])
+        junk_bar.pack(fill="x", pady=(0, theme.px(8)))
+        self.junk_thresh_var = tk.StringVar(value="All APKs + >50 MB")
+        ttk.Combobox(
+            junk_bar, textvariable=self.junk_thresh_var,
+            values=("All APKs + >25 MB", "All APKs + >50 MB", "All APKs + >100 MB"),
+            state="readonly", width=22, font=theme.base,
+        ).pack(side="left")
+        ttk.Button(junk_bar, text="SCAN /SDCARD", style="Accent.TButton",
+                   command=self.scan_junk).pack(side="left", padx=(theme.px(8), 0))
+        ttk.Button(junk_bar, text="DELETE SELECTED", style="Danger.TButton",
+                   command=self.delete_selected_junk).pack(side="left", padx=(theme.px(8), 0))
+        self.junk_status = tk.Label(
+            junk_bar, text="Click SCAN /SDCARD to find leftover installers and large files.",
+            bg=COLORS["surface"], fg=COLORS["text_muted"], font=theme.small,
+        )
+        self.junk_status.pack(side="left", padx=(theme.px(12), 0))
+        self.junk_table = DataTable(
+            notes.body,
+            [("name", "File name", 260, "w"),
+             ("category", "Category", 130, "w"),
+             ("size", "Size", 100, "e"),
+             ("path", "Path", 390, "w")],
+            theme, check_column=True, height=7,
+        )
+        self.junk_table.pack(fill="x")
+
+        info_notes = Card(body, theme, "What cleaning does \u2014 and does not do")
+        info_notes.pack(fill="x", padx=pad, pady=(0, theme.px(20)))
         text = (
             "Cleaning caches asks Android to delete temporary files that applications can "
             "re-download. It never removes saved settings, sign-in sessions or downloaded "
@@ -80,7 +111,7 @@ class StoragePage(BasePage):
             "logins, preferences and offline downloads. This application does not clear "
             "application data, and it never modifies protected streaming or DRM content."
         )
-        tk.Label(notes.body, text=text, bg=COLORS["surface"], fg=COLORS["text_dim"],
+        tk.Label(info_notes.body, text=text, bg=COLORS["surface"], fg=COLORS["text_dim"],
                  font=theme.base, justify="left", anchor="w",
                  wraplength=theme.px(980)).pack(anchor="w")
     # ---------------------------------------------------------------- lifecycle
@@ -208,3 +239,86 @@ class StoragePage(BasePage):
 
     def on_error(self, exc) -> None:
         show_info(self, self.theme, "Cache cleanup failed", str(exc))
+
+    # ---------------------------------------------------- /sdcard junk scanner
+    def _min_large_mb(self) -> int:
+        val = self.junk_thresh_var.get()
+        if "25" in val:
+            return 25
+        if "100" in val:
+            return 100
+        return 50
+
+    def scan_junk(self) -> None:
+        if not self.connected():
+            show_info(self, self.theme, "Not connected", "Connect to the Fire TV Cube first.")
+            return
+        min_mb = self._min_large_mb()
+        self.junk_status.configure(text="Scanning /sdcard user folders\u2026")
+
+        def done(items) -> None:
+            rows = [{
+                "iid": item.path,
+                "checked": False,
+                "name": item.name,
+                "category": item.category,
+                "size": human_bytes(item.size_bytes),
+                "path": item.path,
+                "sort_size": item.size_bytes,
+                "tag": "risk_YELLOW" if item.category.startswith("Leftover") else "normal",
+            } for item in items]
+            self.junk_table.set_rows(rows)
+            total = sum(i.size_bytes for i in items)
+            self.junk_status.configure(
+                text=f"Found {len(items)} file(s) ({human_bytes(total)} total)."
+                if items else "No leftover APKs/XAPKs or large files found."
+            )
+
+        async_call(
+            self, lambda: self.controller.scan_storage_junk(min_large_mb=min_mb),
+            on_success=done,
+            on_error=lambda exc: show_error(self, self.theme, "Scan failed", str(exc)),
+            dispatcher=self.app.dispatcher,
+        )
+
+    def delete_selected_junk(self) -> None:
+        if not self.connected():
+            show_info(self, self.theme, "Not connected", "Connect to the Fire TV Cube first.")
+            return
+        selected = self.junk_table.checked_ids()
+        if not selected:
+            show_info(self, self.theme, "Nothing selected",
+                      "Tick the checkbox beside each file you want to delete.")
+            return
+        total_bytes = sum(
+            int((self.junk_table.row(iid) or {}).get("sort_size", 0) or 0)
+            for iid in selected
+        )
+        lines = [f"Files to delete: {len(selected)} ({human_bytes(total_bytes)} total)", ""]
+        lines.extend(f"\u2022 {path}" for path in selected)
+        lines.extend(["", "Deleted files are removed permanently from /sdcard."])
+        if not ask_confirm(
+            self, self.theme, "Delete selected files?",
+            "These files will be removed from the Fire TV Cube and verified gone.",
+            lines, confirm_text=f"Delete {len(selected)} file(s)",
+            danger=True, extra_check="I want to permanently delete the selected file(s)",
+        ):
+            return
+        self.junk_status.configure(text="Deleting selected file(s)\u2026")
+
+        def done(results) -> None:
+            ok = sum(1 for _p, verified, _d in results if verified)
+            detail = "\n".join(
+                f"{'OK' if v else 'FAILED'}: {p} — {d}" for p, v, d in results
+            )
+            show_info(self, self.theme, "Deletion results",
+                      f"Deleted and verified {ok} of {len(results)} file(s).",
+                      detail=detail)
+            self.scan_junk()
+            self.app.ui_refresh_device(silent=True)
+
+        self.app._run(
+            lambda: self.controller.delete_storage_files(selected),
+            done,
+            busy_text="Deleting selected files from /sdcard\u2026",
+        )

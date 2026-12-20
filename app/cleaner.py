@@ -133,6 +133,7 @@ class CleanCandidate:
     action: str
     reason: str
     assessment: risk.Assessment
+    safety_tier: str = "Safe"
 
 
 @dataclass
@@ -178,15 +179,29 @@ def _candidate_reason(pkg_name: str, preset: CleanPreset) -> str:
     return ""
 
 
+def _safety_tier_for(reason: str, assessment: risk.Assessment) -> str:
+    if reason in ("Telemetry & Ads", "Amazon Bloatware", "Disabled Package"):
+        return "Safe"
+    if reason == "Paid Streaming Service":
+        return "Moderate"
+    if assessment.level == risk.YELLOW:
+        return "Advanced"
+    return "Safe"
+
+
 def build_clean_candidates(
     preset_key: str,
     packages: Sequence[PackageInfo],
     assessments: Optional[Dict[str, risk.Assessment]] = None,
     snapshot: Optional[DeviceSnapshot] = None,
+    whitelist: Optional[Sequence[str]] = None,
 ) -> CleanPlan:
     """Build a safe, reversible cleanup plan for ``preset_key``."""
+    from .optimizer import KNOWN_VPN_PACKAGES
+
     preset = get_preset(preset_key)
     assess_map = assessments or {}
+    protected_stop = set(whitelist or ()) | set(KNOWN_VPN_PACKAGES.keys())
     candidates: List[CleanCandidate] = []
     stop_pkgs: List[str] = []
 
@@ -199,6 +214,7 @@ def build_clean_candidates(
                     action=risk.ACTION_ENABLE,
                     reason="Disabled Package",
                     assessment=assessment,
+                    safety_tier="Safe",
                 ))
             continue
 
@@ -207,7 +223,7 @@ def build_clean_candidates(
             continue
 
         if preset.stop_background and not pkg.is_system and pkg.enabled and not pkg.stopped:
-            if assessment.level in (risk.GREEN, risk.YELLOW):
+            if assessment.level in (risk.GREEN, risk.YELLOW) and pkg.name not in protected_stop:
                 stop_pkgs.append(pkg.name)
 
         if not pkg.enabled or not assessment.can_disable:
@@ -220,6 +236,7 @@ def build_clean_candidates(
                 action=risk.ACTION_DISABLE,
                 reason=reason,
                 assessment=assessment,
+                safety_tier=_safety_tier_for(reason, assessment),
             ))
 
     candidates.sort(key=lambda item: (item.reason, item.package.label.lower()))

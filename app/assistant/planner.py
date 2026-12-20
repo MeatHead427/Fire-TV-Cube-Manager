@@ -382,6 +382,65 @@ def _sideload_setup(interpretation: nlu.Interpretation) -> Plan:
     return plan
 
 
+def _optimizer_fix_buffering(interpretation: nlu.Interpretation) -> Plan:
+    plan = Plan(
+        instruction=interpretation.raw,
+        intent=nlu.OPTIMIZER_FIX_BUFFERING,
+        summary="Diagnose buffering causes, then trim caches and stop idle "
+                "non-whitelisted user apps (VPN clients stay protected).",
+        understood=list(interpretation.understood),
+        notes=[
+            "Whitelisted apps and auto-detected VPN clients are never force-stopped.",
+            "Protected Fire OS components are never modified.",
+        ],
+    )
+    plan.steps = [
+        _connect_step(),
+        StepSpec("inventory", "Read installed packages", "app.inventory"),
+        StepSpec("diagnose", "Diagnose buffering & measure RAM/storage",
+                 "optimizer.diagnose", RESEARCH),
+        StepSpec("fix_buffering", "Trim caches & stop idle background apps",
+                 "optimizer.fix_buffering", CHANGE),
+        StepSpec("summary", "Report device state after optimization",
+                 "device.summary", VERIFY),
+    ]
+    return plan
+
+
+def _optimizer_vpn(interpretation: nlu.Interpretation) -> Plan:
+    plan = Plan(
+        instruction=interpretation.raw,
+        intent=nlu.OPTIMIZER_VPN,
+        summary="Check active VPN tunnel interfaces, DNS servers, and router gateway.",
+        understood=list(interpretation.understood),
+    )
+    plan.steps = [
+        _connect_step(),
+        StepSpec("vpn_status", "Inspect VPN tunnel, DNS servers and gateway",
+                 "optimizer.vpn", RESEARCH),
+    ]
+    return plan
+
+
+def _optimizer_network(interpretation: nlu.Interpretation) -> Plan:
+    plan = Plan(
+        instruction=interpretation.raw,
+        intent=nlu.OPTIMIZER_NETWORK,
+        summary="Measure Fire TV ping latencies, download speed and video format readiness.",
+        understood=list(interpretation.understood),
+        notes=[
+            "Ping latencies are measured directly on the Fire TV Cube; download "
+            "speed is measured from this PC on the same LAN.",
+        ],
+    )
+    plan.steps = [
+        _connect_step(),
+        StepSpec("network_test", "Run Fire TV ping & internet speed test",
+                 "optimizer.network", RESEARCH),
+    ]
+    return plan
+
+
 def _help(interpretation: nlu.Interpretation) -> Plan:
     plan = Plan(instruction=interpretation.raw, intent=nlu.HELP,
                 summary="Fire TV Cube Manager can check the device, inspect and "
@@ -425,6 +484,9 @@ BUILDERS = {
     nlu.APP_INVENTORY: _app_inventory,
     nlu.DEVICE_INFO: _device_info,
     nlu.DEVICE_CLEAN: _device_clean,
+    nlu.OPTIMIZER_FIX_BUFFERING: _optimizer_fix_buffering,
+    nlu.OPTIMIZER_VPN: _optimizer_vpn,
+    nlu.OPTIMIZER_NETWORK: _optimizer_network,
     nlu.HELP: _help,
     nlu.UNKNOWN: _unknown,
 }

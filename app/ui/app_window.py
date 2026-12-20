@@ -23,6 +23,7 @@ from .pages.dashboard import DashboardPage
 from .pages.device_page import DevicePage
 from .pages.history_page import HistoryPage
 from .pages.manager_page import ManagerPage
+from .pages.optimizer_page import OptimizerPage
 from .pages.settings_page import SettingsPage
 from .pages.sideload_page import SideloadPage
 from .pages.stremio_page import StremioPage
@@ -36,6 +37,7 @@ NAV_GROUPS = (
         ("manager", "Talk to Manager", "\u260e"),
     )),
     ("CLEAN & OPTIMIZE", (
+        ("optimizer", "TV Optimizer", "\u26a1"),
         ("cleanup", "Clean & Optimize", "\u2728"),
         ("apps", "Installed Apps", "\u25a4"),
         ("storage", "Storage", "\u25a5"),
@@ -60,6 +62,7 @@ PAGE_CLASSES = {
     "dashboard": DashboardPage,
     "device": DevicePage,
     "apps": AppsPage,
+    "optimizer": OptimizerPage,
     "cleanup": CleanupPage,
     "storage": StoragePage,
     "tools": ToolsPage,
@@ -94,6 +97,7 @@ class AppWindow(tk.Tk):
 
         self._busy = False
         self._monitor_job = None
+        self._monitor_tick_count = 0
         self._pages: Dict[str, BasePage] = {}
         self._nav: Dict[str, dict] = {}
         self._current = ""
@@ -212,6 +216,9 @@ class AppWindow(tk.Tk):
 
         right = tk.Frame(header, bg=COLORS["bg"])
         right.grid(row=0, column=1, sticky="e")
+        self.vpn_pill = StatusPill(right, theme)
+        self.vpn_pill.set("VPN: \u2014", COLORS["gray"])
+        self.vpn_pill.pack(side="left", padx=(0, theme.px(8)))
         self.pill = StatusPill(right, theme)
         self.pill.pack(side="left", padx=(0, theme.px(10)))
         self.connect_button = ttk.Button(right, text="CONNECT", style="Accent.TButton",
@@ -225,6 +232,8 @@ class AppWindow(tk.Tk):
 
         self.busy_frame = tk.Frame(main, bg=COLORS["bg"])
         self.busy_frame.grid(row=1, column=0, sticky="ew", padx=theme.px(22))
+        tk.Frame(self.busy_frame, bg=COLORS["border_soft"], height=1).pack(
+            fill="x", side="top", pady=(theme.px(6), theme.px(2)))
         self.progress = ttk.Progressbar(self.busy_frame, mode="indeterminate",
                                         style="TProgressbar", length=theme.px(240))
         self.progress_label = tk.Label(self.busy_frame, text="", bg=COLORS["bg"],
@@ -493,6 +502,31 @@ class AppWindow(tk.Tk):
         if page is not None and hasattr(page, "launch_clean_routine"):
             page.launch_clean_routine(preset_key or None)
 
+    def open_optimizer(self, action: str = "") -> None:
+        """Switch to TV Optimizer and optionally trigger a quick action."""
+        self.show_page("optimizer")
+        page = self._pages.get("optimizer")
+        if page is None:
+            return
+        if action == "fix_buffering" and hasattr(page, "run_fix_buffering"):
+            page.run_fix_buffering()
+        elif action == "network" and hasattr(page, "run_speed_and_ping"):
+            page.run_speed_and_ping()
+        elif action == "vpn" and hasattr(page, "check_vpn"):
+            page.check_vpn()
+
+    def update_vpn_pill(self, vpn_status) -> None:
+        """Update the top header VPN status pill safely on the UI thread."""
+        if vpn_status is None:
+            self.vpn_pill.set("VPN: \u2014", COLORS["gray"])
+            return
+        if vpn_status.active:
+            self.vpn_pill.set("VPN ON", COLORS["green"])
+        elif self.controller._vpn_was_active:
+            self.vpn_pill.set("VPN DROPPED!", COLORS["red"])
+        else:
+            self.vpn_pill.set("VPN OFF", COLORS["text_muted"])
+
     # ------------------------------------------------------- package operations
     def run_package_action(self, package: str, action: str, force: bool = False,
                            skip_confirm: bool = False, on_done=None) -> None:
@@ -573,11 +607,30 @@ class AppWindow(tk.Tk):
 
     def _monitor_tick(self) -> None:
         try:
+            self._monitor_tick_count += 1
             if (self.settings.get("monitor_enabled", True) and not self._busy
                     and self.controller.adb.serial):
+                tick_num = self._monitor_tick_count
+
                 def work() -> None:
                     try:
-                        self.controller.check_connection()
+                        state = self.controller.check_connection()
+                        if state != ConnectionState.CONNECTED:
+                            return
+                        if self.settings.get("vpn_watch_enabled", False) and tick_num % 4 == 0:
+                            was_active = self.controller._vpn_was_active
+                            vpn = self.controller.detect_vpn_status()
+                            if vpn.active:
+                                self.controller._vpn_was_active = True
+                            self.dispatcher.post(lambda v=vpn: self.update_vpn_pill(v))
+                            if was_active and not vpn.active:
+                                self.dispatcher.post(
+                                    lambda: self.set_status(
+                                        "WARNING: VPN disconnected on Fire TV Cube!"
+                                    )
+                                )
+                        if self.settings.get("automation_enabled", False) and tick_num % 8 == 0:
+                            self._maybe_run_scheduled_maintenance()
                     except Exception:  # pragma: no cover - never kill the monitor
                         pass
 
@@ -587,6 +640,34 @@ class AppWindow(tk.Tk):
                 self._monitor_job = self.after(8000, self._monitor_tick)
             except tk.TclError:  # pragma: no cover
                 self._monitor_job = None
+
+    def _maybe_run_scheduled_maintenance(self) -> None:
+        import datetime as _dt
+
+        interval_h = int(self.settings.get("automation_interval_hours", 12) or 12)
+        last_raw = str(self.settings.get("automation_last_run", "") or "").strip()
+        due = True
+        if last_raw:
+            try:
+                last_dt = _dt.datetime.strptime(last_raw, "%Y-%m-%d %H:%M")
+                if (_dt.datetime.now() - last_dt).total_seconds() < interval_h * 3600:
+                    due = False
+            except ValueError:
+                due = True
+        if not due or self._busy:
+            return
+        trim = bool(self.settings.get("automation_trim_caches", True))
+        stop = bool(self.settings.get("automation_stop_apps", True))
+        if not trim and not stop:
+            return
+        res = self.controller.run_fix_my_buffering(
+            trim_caches=trim, stop_background=stop, speed_boost=False
+        )
+        now_str = _dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+        self.settings.set("automation_last_run", now_str)
+        self.dispatcher.post(
+            lambda msg=f"Scheduled maintenance finished: {res.summary}": self.set_status(msg)
+        )
 
     def _on_close(self) -> None:
         if self._monitor_job is not None:

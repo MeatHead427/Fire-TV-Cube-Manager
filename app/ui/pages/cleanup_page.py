@@ -245,11 +245,13 @@ class CleanupPage(BasePage):
         self._open_clean_review(preset.key)
 
     def _open_clean_review(self, preset_key: str) -> None:
+        whitelist = self.controller.effective_whitelist()
         plan = cleaner.build_clean_candidates(
             preset_key,
             self.packages(),
             self.controller.assessments,
             self.snapshot,
+            whitelist=whitelist,
         )
         has_work = (bool(plan.candidates) or plan.trim_caches or plan.speed_boost
                     or bool(plan.stop_background_packages))
@@ -261,7 +263,7 @@ class CleanupPage(BasePage):
                         "already disabled or not installed on your Fire TV Cube."))
             return
 
-        dialog = CleanReviewDialog(self, self.theme, plan)
+        dialog = CleanReviewDialog(self, self.theme, plan, whitelist_count=len(whitelist))
         choice = dialog.show()
         if not choice:
             self.app.set_status("Clean cancelled \u2014 nothing was changed.")
@@ -664,13 +666,13 @@ class CleanupPage(BasePage):
 class CleanReviewDialog(Dialog):
     """Interactive review checklist for a 'Clean My Fire TV' preset."""
 
-    def __init__(self, parent, theme, plan: cleaner.CleanPlan):
+    def __init__(self, parent, theme, plan: cleaner.CleanPlan, whitelist_count: int = 0):
         super().__init__(parent, theme, f"Review: {plan.preset.label}",
-                         width=840, height=640, resizable=True)
+                         width=920, height=640, resizable=True)
         self.plan = plan
         tk.Label(self.body, text=plan.preset.description, bg=COLORS["bg"],
                  fg=COLORS["text_dim"], font=theme.base, justify="left",
-                 anchor="w", wraplength=theme.px(780)).pack(
+                 anchor="w", wraplength=theme.px(860)).pack(
             anchor="w", fill="x", pady=(0, theme.px(8)))
 
         rows = [{
@@ -679,18 +681,23 @@ class CleanReviewDialog(Dialog):
             "name": item.package.display_label,
             "package": item.package.name,
             "reason": item.reason,
+            "tier": item.safety_tier,
             "action": ACTION_LABELS.get(item.action, item.action),
             "size": human_bytes(item.package.size_bytes, "Unknown"),
-            "tag": "normal",
+            "tag": (
+                "risk_GREEN" if item.safety_tier == "Safe"
+                else ("risk_YELLOW" if item.safety_tier == "Moderate" else "normal")
+            ),
         } for item in plan.candidates]
 
         self.table = DataTable(
             self.body,
-            [("name", "Application", 200, "w"),
-             ("package", "Package name", 250, "w"),
-             ("reason", "Category", 160, "w"),
-             ("action", "Action", 130, "w"),
-             ("size", "Size", 80, "w")],
+            [("name", "Application", 190, "w"),
+             ("package", "Package name", 230, "w"),
+             ("reason", "Category", 150, "w"),
+             ("tier", "Safety tier", 90, "w"),
+             ("action", "Action", 120, "w"),
+             ("size", "Size", 75, "w")],
             theme, check_column=True, height=13,
             on_toggle=lambda _i, _v: self._update_count(),
         )
@@ -712,7 +719,8 @@ class CleanReviewDialog(Dialog):
         if plan.stop_background_packages:
             self._add_check(
                 extras,
-                f"Force-stop {len(plan.stop_background_packages)} idle user background app(s)",
+                f"Force-stop {len(plan.stop_background_packages)} idle user background app(s)"
+                + (f" ({whitelist_count} whitelisted/VPN app(s) protected)" if whitelist_count else ""),
                 self.stop_var,
             )
 

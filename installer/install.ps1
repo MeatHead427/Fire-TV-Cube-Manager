@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Per-user Windows installer & uninstaller for Fire TV Cube Manager v1.6.1.
+    Per-user Windows installer & uninstaller for Fire TV Cube Manager v1.7.0.
 .DESCRIPTION
     Installs Fire TV Cube Manager into %LOCALAPPDATA%\Programs\Fire TV Cube Manager,
     creates Start Menu and Desktop shortcuts, registers a Windows Apps & Features
@@ -17,7 +17,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $AppName = "Fire TV Cube Manager"
-$AppVersion = "1.6.1"
+$AppVersion = "1.7.0"
 $Publisher = "MeatHead427 | Kenneth Smith"
 $RepoUrl = "https://github.com/MeatHead427/Fire-TV-Cube-Manager"
 $RegKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FireTVCubeManager"

@@ -68,14 +68,17 @@ class UiDispatcher:
 
 
 class Card(tk.Frame):
-    """A surface panel with an optional heading and subtitle."""
+    """A surface panel with an optional heading, subtitle and top accent bar."""
 
     def __init__(self, parent, theme: Theme, title: Optional[str] = None,
-                 subtitle: Optional[str] = None, padding: int = 16, **kwargs):
+                 subtitle: Optional[str] = None, padding: int = 16,
+                 accent_color: str = "", **kwargs):
         super().__init__(parent, bg=COLORS["border"], bd=0, highlightthickness=0, **kwargs)
         pad = theme.px(padding)
         self.surface = tk.Frame(self, bg=COLORS["surface"], bd=0, highlightthickness=0)
         self.surface.pack(fill="both", expand=True, padx=1, pady=1)
+        if accent_color:
+            tk.Frame(self.surface, bg=accent_color, height=3).pack(fill="x")
         self.body = tk.Frame(self.surface, bg=COLORS["surface"], bd=0, highlightthickness=0)
         self.body.pack(fill="both", expand=True, padx=pad, pady=pad)
         if title:
@@ -89,6 +92,45 @@ class Card(tk.Frame):
                     side="left", padx=(theme.px(10), 0), pady=(theme.px(4), 0))
             tk.Frame(self.body, bg=COLORS["border_soft"], height=1).pack(
                 fill="x", pady=(theme.px(8), theme.px(10)))
+
+
+class MeterRow(tk.Frame):
+    """Compact telemetry meter: label, numeric value, color-coded bar, subtitle."""
+
+    def __init__(self, parent, theme: Theme, label: str,
+                 bg: str = COLORS["surface"]):
+        super().__init__(parent, bg=bg)
+        top = tk.Frame(self, bg=bg)
+        top.pack(fill="x")
+        tk.Label(top, text=label.upper(), bg=bg, fg=COLORS["text_muted"],
+                 font=theme.font(8.5, "bold"), anchor="w").pack(side="left")
+        self.value_label = tk.Label(top, text="\u2014", bg=bg, fg=COLORS["text"],
+                                    font=theme.font(9.5, "bold"), anchor="e")
+        self.value_label.pack(side="right")
+        self.bar = ttk.Progressbar(
+            self, maximum=100, value=0, style="Cyan.Horizontal.TProgressbar"
+        )
+        self.bar.pack(fill="x", pady=(theme.px(4), theme.px(2)))
+        self.hint_label = tk.Label(self, text="Waiting for device reading", bg=bg,
+                                   fg=COLORS["text_muted"], font=theme.font(8.5),
+                                   anchor="w")
+        self.hint_label.pack(fill="x")
+
+    def set(self, percent: Optional[float], value_text: str, hint_text: str = "") -> None:
+        self.value_label.configure(text=value_text)
+        if hint_text:
+            self.hint_label.configure(text=hint_text)
+        if percent is None:
+            self.bar.configure(value=0, style="Cyan.Horizontal.TProgressbar")
+            return
+        clamped = max(0.0, min(100.0, float(percent)))
+        if clamped >= 85.0:
+            style_name = "Red.Horizontal.TProgressbar"
+        elif clamped >= 70.0:
+            style_name = "Yellow.Horizontal.TProgressbar"
+        else:
+            style_name = "Green.Horizontal.TProgressbar"
+        self.bar.configure(value=clamped, style=style_name)
 
 
 class SectionHeading(tk.Frame):

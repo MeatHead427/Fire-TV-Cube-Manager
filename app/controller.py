@@ -15,7 +15,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
-from . import discovery, history as history_mod, paths, risk
+from . import discovery, history as history_mod, optimizer, paths, risk
 from .adbutil import AdbClient, AdbError, AdbResult
 from .apkmeta import InstallResult, inspect_apk, install_apk
 from .deviceinfo import DeviceSnapshot, collect_device
@@ -76,6 +76,8 @@ class Controller:
         self.inventory: Optional[InventoryResult] = None
         self.assessments: Dict[str, risk.Assessment] = {}
         self.last_progress: str = ""
+        self.last_vpn_status: Optional[optimizer.VpnStatus] = None
+        self._vpn_was_active: bool = False
         self._listeners: List[Callable[[Event, object], None]] = []
         self._adb_version_cache: Optional[str] = None
         self._network_summary_cache: Optional[str] = None
@@ -390,8 +392,14 @@ class Controller:
 
     def install_apk(self, path, reinstall: bool = False,
                     allow_downgrade: bool = False) -> InstallResult:
+        abis: List[str] = []
+        if self.snapshot is not None:
+            if self.snapshot.cpu_abilist:
+                abis = [a.strip() for a in self.snapshot.cpu_abilist.split(",") if a.strip()]
+            elif self.snapshot.cpu_abi:
+                abis = [self.snapshot.cpu_abi]
         return install_apk(self.adb, path, reinstall=reinstall,
-                           allow_downgrade=allow_downgrade)
+                           allow_downgrade=allow_downgrade, device_abis=abis or None)
 
     def shell(self, command: str, timeout: float = 30) -> AdbResult:
         """Execute an ADB shell command against the active device."""
@@ -447,12 +455,14 @@ class Controller:
 
     def stop_background_apps(self, packages: Sequence[str],
                              batch_id: str = "") -> List[Tuple[str, bool]]:
-        """Force-stop non-protected user packages to reclaim RAM safely."""
+        """Force-stop non-protected, non-whitelisted user packages to reclaim RAM safely."""
+        protected = set(self.effective_whitelist())
         results: List[Tuple[str, bool]] = []
         for name in packages:
             pkg = self.package(name)
             assessment = self.assessment(name)
-            if assessment.level == risk.RED or (pkg is not None and pkg.is_system):
+            if (assessment.level == risk.RED or (pkg is not None and pkg.is_system)
+                    or name in protected):
                 results.append((name, False))
                 continue
             if not re.match(r"^[A-Za-z0-9._]+$", name):
@@ -475,6 +485,133 @@ class Controller:
                 batch_id=batch_id,
             )
         return results
+
+    # ------------------------------------------------------------ TV Optimizer
+    _DEFAULT_FAVORITE_CANDIDATES: Tuple[Tuple[str, str], ...] = (
+        ("org.xbmc.kodi", "Kodi"),
+        ("com.stremio.one", "Stremio"),
+        ("org.smarttube.stable", "SmartTube"),
+        ("com.teamsmart.videomanager.tv", "SmartTube"),
+        ("org.videolan.vlc", "VLC"),
+        ("org.courville.nova", "NOVA Video"),
+        ("com.plexapp.android", "Plex"),
+        ("org.jellyfin.androidtv", "Jellyfin"),
+        ("com.amazon.firetv.youtube", "YouTube"),
+        ("com.amazon.avod.thirdpartyclient", "Prime Video"),
+    )
+
+    def effective_whitelist(self) -> List[str]:
+        """Saved whitelist merged with auto-detected installed VPN packages."""
+        raw = self.settings.get("app_whitelist", []) or []
+        merged = {str(p).strip() for p in raw if str(p).strip()}
+        for pkg_name, _label in optimizer.detect_installed_vpns(self.current_packages()):
+            merged.add(pkg_name)
+        return sorted(merged)
+
+    def detect_vpn_status(self) -> optimizer.VpnStatus:
+        status = optimizer.detect_vpn_status(self.adb, self.current_packages())
+        self.last_vpn_status = status
+        return status
+
+    def collect_live_telemetry(self) -> optimizer.LiveTelemetry:
+        telemetry = optimizer.collect_live_telemetry(self.adb, self.current_packages())
+        self.last_vpn_status = telemetry.vpn
+        return telemetry
+
+    def diagnose_buffering(self, run_pings: bool = True) -> optimizer.BufferingDiagnosis:
+        diag = optimizer.diagnose_buffering(
+            self.adb,
+            self.snapshot,
+            self.current_packages(),
+            self.effective_whitelist(),
+            run_pings=run_pings,
+        )
+        self.last_vpn_status = diag.telemetry.vpn
+        return diag
+
+    def run_fix_my_buffering(
+        self,
+        *,
+        trim_caches: bool = True,
+        stop_background: bool = True,
+        speed_boost: bool = False,
+        batch_id: str = "",
+    ) -> optimizer.BufferingFixResult:
+        return optimizer.run_fix_my_buffering(
+            self,
+            self.effective_whitelist(),
+            trim_caches=trim_caches,
+            stop_background=stop_background,
+            speed_boost=speed_boost,
+            batch_id=batch_id,
+        )
+
+    def run_network_diagnostics(
+        self,
+        *,
+        run_speed_test: bool = True,
+        progress: Optional[Callable[[str], None]] = None,
+    ) -> optimizer.NetworkReport:
+        report = optimizer.run_network_diagnostics(
+            self.adb,
+            self.current_packages(),
+            run_speed_test=run_speed_test,
+            progress=progress,
+        )
+        self.last_vpn_status = report.vpn
+        return report
+
+    def scan_storage_junk(self, min_large_mb: int = 50) -> List[optimizer.StorageJunkItem]:
+        return optimizer.scan_storage_junk(self.adb, min_large_mb=min_large_mb)
+
+    def delete_storage_files(
+        self,
+        file_paths: Sequence[str],
+        batch_id: str = "",
+    ) -> List[Tuple[str, bool, str]]:
+        return optimizer.delete_storage_files(
+            self.adb,
+            self.operations,
+            self.snapshot,
+            file_paths,
+            batch_id=batch_id,
+        )
+
+    def favorite_packages(self) -> List[Tuple[str, str]]:
+        """Return ``[(package, label)]`` pinned for the quick-launch dock."""
+        saved = self.settings.get("favorite_apps", []) or []
+        by_name = {pkg.name: pkg for pkg in self.current_packages()}
+        if saved:
+            out: List[Tuple[str, str]] = []
+            for name in saved:
+                pkg_name = str(name).strip()
+                if not pkg_name:
+                    continue
+                pkg = by_name.get(pkg_name)
+                label = pkg.label if pkg else pkg_name.rsplit(".", 1)[-1].title()
+                out.append((pkg_name, label))
+            if out:
+                return out
+        # Smart default dock: show installed favorites when known, else core presets.
+        if by_name:
+            found: List[Tuple[str, str]] = []
+            seen_labels = set()
+            for pkg_name, label in self._DEFAULT_FAVORITE_CANDIDATES:
+                pkg = by_name.get(pkg_name)
+                if pkg is not None and pkg.enabled and not pkg.uninstalled_for_user:
+                    if label not in seen_labels:
+                        seen_labels.add(label)
+                        found.append((pkg_name, pkg.label or label))
+            if found:
+                return found[:8]
+        return [
+            ("org.xbmc.kodi", "Kodi"),
+            ("com.stremio.one", "Stremio"),
+            ("org.videolan.vlc", "VLC"),
+            ("org.courville.nova", "NOVA Video"),
+            ("com.plexapp.android", "Plex"),
+            ("com.amazon.avod.thirdpartyclient", "Prime Video"),
+        ]
 
     # ------------------------------------------------------------- diagnostics
     def diagnostics(self, progress: Optional[Callable[[str], None]] = None

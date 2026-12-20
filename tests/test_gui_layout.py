@@ -33,6 +33,8 @@ PAGE_WIDGETS = {
     "dashboard": ("pill", "grid_info", "help_card", "conn_hint", "quick_clean_combo"),
     "device": ("grid_identity", "grid_resources", "grid_network", "storage_bar"),
     "apps": ("table", "counts_label", "remove_button", "search_var"),
+    "optimizer": ("health_tile", "vpn_tile", "fix_button", "net_table",
+                  "whitelist_list", "auto_var"),
     "cleanup": ("feature_table", "preset_combo", "clean_button", "tweaks_status"),
     "storage": ("table", "bar", "capacity_hint"),
     "tools": ("apk_info", "diag_text", "console_text", "package_box", "screenshot_button"),
@@ -648,5 +650,36 @@ def test_failed_refresh_keeps_cached_versions(window, monkeypatch):
     assert all(step.kind in ("install", "settings", "manual", "verify", "info")
                for step in plan.steps)
     assert isinstance(page.cached_latest(page.find("vlc")), str)
+
+
+def test_optimizer_page_and_v170_ui_upgrades(window):
+    assert "optimizer" in window._nav
+    assert window.vpn_pill.winfo_ismapped() == 1
+
+    window.show_page("optimizer")
+    pump(window, 4)
+    opt = window._pages["optimizer"]
+    assert opt.winfo_ismapped() == 1
+    assert opt.fix_button.winfo_ismapped() == 1
+    assert opt.net_table.winfo_ismapped() == 1
+    assert opt.whitelist_list.winfo_ismapped() == 1
+
+    window.show_page("dashboard")
+    pump(window, 3)
+    dash = window._pages["dashboard"]
+    assert dash.dock_frame.winfo_ismapped() == 1
+    assert len(dash.dock_frame.winfo_children()) >= 1
+    assert dash.dash_ram_meter.winfo_ismapped() == 1
+
+    window.show_page("storage")
+    pump(window, 3)
+    storage = window._pages["storage"]
+    assert storage.junk_table.winfo_ismapped() == 1
+
+    window.show_page("tools")
+    pump(window, 3)
+    tools = window._pages["tools"]
+    assert tools.tools_dock_frame.winfo_ismapped() == 1
+    assert "XAPK" in tools.apk_info.get("1.0", "end")
 
 

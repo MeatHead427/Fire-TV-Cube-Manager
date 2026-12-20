@@ -33,6 +33,9 @@ APP_OPEN = "app.open"
 APP_INVENTORY = "app.inventory"
 DEVICE_INFO = "device.info"
 DEVICE_CLEAN = "device.clean"
+OPTIMIZER_FIX_BUFFERING = "optimizer.fix_buffering"
+OPTIMIZER_VPN = "optimizer.vpn"
+OPTIMIZER_NETWORK = "optimizer.network"
 HELP = "help"
 UNKNOWN = "unknown"
 
@@ -40,6 +43,7 @@ INTENTS = (KODI_BUILD, KODI_UPDATE, KODI_INFO, KODI_SKINS, KODI_ADDONS,
            STREMIO_STATUS, STREMIO_ADDONS, STREMIO_TORRENTIO, STREMIO_CLEANUP,
            SIDELOAD_LIST, SIDELOAD_INSTALL, SIDELOAD_UPDATE, SIDELOAD_ADDONS,
            SIDELOAD_SETUP, APP_OPEN, APP_INVENTORY, DEVICE_INFO, DEVICE_CLEAN,
+           OPTIMIZER_FIX_BUFFERING, OPTIMIZER_VPN, OPTIMIZER_NETWORK,
            HELP, UNKNOWN)
 
 INTENT_TITLES = {
@@ -61,6 +65,9 @@ INTENT_TITLES = {
     APP_INVENTORY: "Inspect the installed applications",
     DEVICE_INFO: "Report the connected Fire TV Cube",
     DEVICE_CLEAN: "Clean bloatware, ads, telemetry or paid services on the Fire TV Cube",
+    OPTIMIZER_FIX_BUFFERING: "Run Fix My Buffering / RAM boost on the Fire TV Cube",
+    OPTIMIZER_VPN: "Check VPN tunnel status, DNS servers and router gateway",
+    OPTIMIZER_NETWORK: "Run Fire TV ping test, speed test and video readiness check",
     HELP: "Explain what Fire TV Cube Manager can do",
     UNKNOWN: "Instruction not understood",
 }
@@ -336,6 +343,25 @@ def interpret(text: str) -> Interpretation:
         result.intent = APP_INVENTORY
         result.confidence = 0.75
         result.understood.append("Installed applications are the subject")
+        return result
+
+    if "buffering" in word_set or ("boost" in word_set and "ram" in word_set):
+        result.intent = OPTIMIZER_FIX_BUFFERING
+        result.confidence = 0.92
+        result.understood.append("Fix My Buffering / RAM boost was requested")
+        return result
+
+    if "vpn" in word_set or ("dns" in word_set and word_set & {"check", "leak", "status"}):
+        result.intent = OPTIMIZER_VPN
+        result.confidence = 0.9
+        result.understood.append("VPN and DNS status check was requested")
+        return result
+
+    if ({"speed", "test"} <= word_set) or ({"ping", "test"} <= word_set) or (
+            word_set & {"ping", "latency"} and word_set & {"check", "run", "test", "network"}):
+        result.intent = OPTIMIZER_NETWORK
+        result.confidence = 0.9
+        result.understood.append("Network speed / ping diagnostics were requested")
         return result
 
     clean_words = word_set & {

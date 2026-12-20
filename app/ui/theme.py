@@ -11,22 +11,25 @@ from tkinter import ttk
 
 # --------------------------------------------------------------------- palette
 COLORS = {
-    "bg": "#0E1218",
-    "sidebar": "#121821",
-    "sidebar_active": "#1B2430",
-    "surface": "#151C25",
-    "surface_alt": "#1A222D",
-    "surface_hi": "#202A36",
-    "border": "#26313F",
-    "border_soft": "#1E2733",
+    "bg": "#0B0F17",
+    "sidebar": "#0F1520",
+    "sidebar_active": "#182334",
+    "surface": "#131B27",
+    "surface_alt": "#182231",
+    "surface_hi": "#1E2B3E",
+    "border": "#253449",
+    "border_soft": "#1B2636",
     "text": "#E9EEF5",
     "text_dim": "#9AA9BA",
     "text_muted": "#71818F",
     "accent": "#3B82F6",
     "accent_dark": "#2563EB",
     "accent_soft": "#16263F",
-    "green": "#22C55E",
-    "green_soft": "#122B1D",
+    "cyan": "#06B6D4",
+    "cyan_soft": "#0E2A33",
+    "green": "#10B981",
+    "green_dark": "#059669",
+    "green_soft": "#0E2B22",
     "yellow": "#F59E0B",
     "yellow_soft": "#2E2410",
     "red": "#EF4444",
@@ -148,6 +151,10 @@ def configure_theme(root: tk.Misc) -> Theme:
     style.map("Accent.TButton",
               background=[("active", COLORS["accent_dark"]), ("disabled", COLORS["surface_alt"])],
               foreground=[("disabled", COLORS["text_muted"])])
+    style.configure("Success.TButton", background=COLORS["green"], foreground=COLORS["white"])
+    style.map("Success.TButton",
+              background=[("active", COLORS["green_dark"]), ("disabled", COLORS["surface_alt"])],
+              foreground=[("disabled", COLORS["text_muted"])])
     style.configure("Danger.TButton", background=COLORS["red"], foreground=COLORS["white"])
     style.map("Danger.TButton",
               background=[("active", "#B91C1C"), ("disabled", COLORS["surface_alt"])],
@@ -157,6 +164,12 @@ def configure_theme(root: tk.Misc) -> Theme:
     style.map("Ghost.TButton",
               background=[("active", COLORS["surface_hi"])],
               foreground=[("active", COLORS["text"])])
+    style.configure("Chip.TButton", background=COLORS["surface_hi"],
+                    foreground=COLORS["cyan"], font=theme.font(9, "bold"),
+                    padding=(theme.px(10), theme.px(5)), relief="flat")
+    style.map("Chip.TButton",
+              background=[("active", COLORS["cyan_soft"]), ("disabled", COLORS["surface_alt"])],
+              foreground=[("active", COLORS["white"]), ("disabled", COLORS["text_muted"])])
 
     # Entries / combos ------------------------------------------------------
     style.configure("TEntry", fieldbackground=COLORS["surface_alt"],
@@ -208,6 +221,7 @@ def configure_theme(root: tk.Misc) -> Theme:
                     troughcolor=COLORS["surface_alt"], borderwidth=0,
                     thickness=theme.px(10))
     style.configure("Green.Horizontal.TProgressbar", background=COLORS["green"])
+    style.configure("Cyan.Horizontal.TProgressbar", background=COLORS["cyan"])
     style.configure("Yellow.Horizontal.TProgressbar", background=COLORS["yellow"])
     style.configure("Red.Horizontal.TProgressbar", background=COLORS["red"])
     style.configure("TSeparator", background=COLORS["border_soft"])

@@ -8,13 +8,16 @@ and signature files are reported as *present*, never as verified.
 from __future__ import annotations
 
 import hashlib
+import io
+import json
 import logging
 import os
 import struct
+import tempfile
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from .adbutil import AdbClient, AdbResult
 
@@ -165,6 +168,10 @@ class ApkInfo:
     signature_files: List[str] = field(default_factory=list)
     parsed: bool = False
     error: str = ""
+    is_bundle: bool = False
+    bundle_type: str = ""
+    split_apks: List[str] = field(default_factory=list)
+    obb_files: List[str] = field(default_factory=list)
 
     @property
     def display_name(self) -> str:
@@ -201,8 +208,121 @@ def _sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
+BUNDLE_EXTENSIONS = (".xapk", ".apkm", ".apks")
+_KNOWN_ABIS = ("arm64-v8a", "armeabi-v7a", "armeabi", "x86_64", "x86")
+
+
+def _apply_manifest_elements(info: ApkInfo, elements: List[Tuple[str, Dict[str, object]]]) -> None:
+    for element, attrs in elements:
+        if element == "manifest":
+            info.package = str(attrs.get("package", "")) or info.package
+            info.version_name = str(attrs.get("versionName", "")) or info.version_name
+            code = attrs.get("versionCode", 0)
+            if isinstance(code, int) and code:
+                info.version_code = code
+        elif element == "uses-sdk":
+            minimum = attrs.get("minSdkVersion", 0)
+            target = attrs.get("targetSdkVersion", 0)
+            if isinstance(minimum, int) and minimum:
+                info.min_sdk = minimum
+            if isinstance(target, int) and target:
+                info.target_sdk = target
+        elif element == "application":
+            label = attrs.get("label")
+            if isinstance(label, int):
+                info.label_resource = f"@0x{label:08x}"
+            elif isinstance(label, str):
+                info.label_resource = label
+
+
+def _choose_base_split(split_names: Sequence[str], manifest_json: dict) -> str:
+    """Pick the base APK inside an XAPK/APKM/APKS bundle."""
+    if not split_names:
+        return ""
+    pkg_name = str(manifest_json.get("package_name") or "").strip()
+    split_entries = manifest_json.get("split_apks")
+    if isinstance(split_entries, list):
+        for entry in split_entries:
+            if isinstance(entry, dict) and entry.get("id") == "base":
+                fname = str(entry.get("file") or "")
+                for candidate in split_names:
+                    if candidate == fname or candidate.endswith("/" + fname):
+                        return candidate
+    for candidate in split_names:
+        base_name = Path(candidate).name.lower()
+        if base_name == "base.apk":
+            return candidate
+    if pkg_name:
+        target = f"{pkg_name.lower()}.apk"
+        for candidate in split_names:
+            if Path(candidate).name.lower() == target:
+                return candidate
+    non_config = [c for c in split_names if not Path(c).name.lower().startswith(("config.", "split_config."))]
+    return non_config[0] if non_config else split_names[0]
+
+
+def _inspect_bundle(archive: zipfile.ZipFile, names: List[str], info: ApkInfo) -> None:
+    split_apks = sorted(n for n in names if n.lower().endswith(".apk"))
+    obb_files = sorted(n for n in names if n.lower().endswith(".obb"))
+    info.is_bundle = True
+    info.bundle_type = info.path.suffix.lower().lstrip(".") or "xapk"
+    info.split_apks = split_apks
+    info.obb_files = obb_files
+
+    manifest_json: dict = {}
+    for name in names:
+        if Path(name).name.lower() == "manifest.json":
+            try:
+                raw_json = json.loads(archive.read(name).decode("utf-8", "replace"))
+                if isinstance(raw_json, dict):
+                    manifest_json = raw_json
+            except (ValueError, OSError):
+                manifest_json = {}
+            break
+
+    if manifest_json:
+        info.package = str(manifest_json.get("package_name") or "") or info.package
+        info.version_name = str(manifest_json.get("version_name") or "") or info.version_name
+        vcode = manifest_json.get("version_code")
+        if str(vcode or "").isdigit():
+            info.version_code = int(vcode)
+        msdk = manifest_json.get("min_sdk_version")
+        if str(msdk or "").isdigit():
+            info.min_sdk = int(msdk)
+
+    base_entry = _choose_base_split(split_apks, manifest_json)
+    abis = set()
+    sig_files: List[str] = []
+    for entry in split_apks:
+        try:
+            blob = archive.read(entry)
+            with zipfile.ZipFile(io.BytesIO(blob)) as inner:
+                inner_names = inner.namelist()
+                for iname in inner_names:
+                    if iname.startswith("lib/") and iname.count("/") >= 2:
+                        abis.add(iname.split("/")[1])
+                    if iname.startswith("META-INF/") and iname.upper().endswith((".RSA", ".DSA", ".EC")):
+                        if iname not in sig_files:
+                            sig_files.append(iname)
+                    if iname == "resources.arsc":
+                        info.has_resources = True
+                if entry == base_entry and "AndroidManifest.xml" in inner_names:
+                    elements = parse_axml(inner.read("AndroidManifest.xml"))
+                    _apply_manifest_elements(info, elements)
+        except (zipfile.BadZipFile, OSError, AxmlError) as exc:
+            if entry == base_entry:
+                info.error = f"Could not inspect base split {entry}: {exc}"
+
+    info.abis = sorted(abis)
+    info.has_native_libs = bool(abis)
+    info.signature_files = sig_files
+    info.parsed = bool(info.package)
+    if not info.parsed and not info.error:
+        info.error = "Bundle decoded but no package name was found."
+
+
 def inspect_apk(path: Path) -> ApkInfo:
-    """Inspect an APK file: manifest fields, ABIs, signature files, hash."""
+    """Inspect an APK or XAPK/APKM/APKS bundle: manifest, ABIs, signatures, hash."""
     path = Path(path)
     info = ApkInfo(path=path)
     try:
@@ -219,6 +339,15 @@ def inspect_apk(path: Path) -> ApkInfo:
     try:
         with zipfile.ZipFile(path) as archive:
             names = archive.namelist()
+            embedded_apks = [n for n in names if n.lower().endswith(".apk")]
+            is_bundle_file = (
+                path.suffix.lower() in BUNDLE_EXTENSIONS
+                or ("AndroidManifest.xml" not in names and bool(embedded_apks))
+            )
+            if is_bundle_file and embedded_apks:
+                _inspect_bundle(archive, names, info)
+                return info
+
             abis = set()
             for name in names:
                 if name.startswith("lib/") and name.count("/") >= 2:
@@ -231,23 +360,7 @@ def inspect_apk(path: Path) -> ApkInfo:
             info.has_native_libs = bool(abis)
             if "AndroidManifest.xml" in names:
                 elements = parse_axml(archive.read("AndroidManifest.xml"))
-                for element, attrs in elements:
-                    if element == "manifest":
-                        info.package = str(attrs.get("package", ""))
-                        info.version_name = str(attrs.get("versionName", ""))
-                        code = attrs.get("versionCode", 0)
-                        info.version_code = int(code) if isinstance(code, int) else 0
-                    elif element == "uses-sdk":
-                        minimum = attrs.get("minSdkVersion", 0)
-                        target = attrs.get("targetSdkVersion", 0)
-                        info.min_sdk = int(minimum) if isinstance(minimum, int) else 0
-                        info.target_sdk = int(target) if isinstance(target, int) else 0
-                    elif element == "application":
-                        label = attrs.get("label")
-                        if isinstance(label, int):
-                            info.label_resource = f"@0x{label:08x}"
-                        elif isinstance(label, str):
-                            info.label_resource = label
+                _apply_manifest_elements(info, elements)
                 info.parsed = bool(info.package)
                 if not info.parsed:
                     info.error = "Manifest decoded but no package name was found."
@@ -256,6 +369,43 @@ def inspect_apk(path: Path) -> ApkInfo:
     except (zipfile.BadZipFile, OSError, AxmlError) as exc:
         info.error = f"Not a readable APK/ZIP: {exc}"
     return info
+
+
+def _split_abi_tag(entry_name: str) -> str:
+    """Return the Android ABI encoded in a split APK filename, if any."""
+    lowered = Path(entry_name).name.lower().replace("-", "_")
+    mapping = (
+        ("arm64_v8a", "arm64-v8a"),
+        ("armeabi_v7a", "armeabi-v7a"),
+        ("armeabi", "armeabi"),
+        ("x86_64", "x86_64"),
+        ("x86", "x86"),
+    )
+    for token, abi in mapping:
+        if f"config.{token}" in lowered or f"split_{token}" in lowered or f".{token}." in lowered:
+            return abi
+    return ""
+
+
+def _filter_bundle_splits(
+    split_entries: Sequence[str],
+    device_abis: Optional[Sequence[str]],
+) -> List[str]:
+    if not device_abis:
+        return list(split_entries)
+    allowed = {a.strip() for a in device_abis if a.strip()}
+    if not allowed:
+        return list(split_entries)
+    abi_splits = [(entry, _split_abi_tag(entry)) for entry in split_entries]
+    present_abis = {abi for _e, abi in abi_splits if abi}
+    if not present_abis:
+        return list(split_entries)
+    matching = [entry for entry, abi in abi_splits if not abi or abi in allowed]
+    # Keep at least one ABI split if the caller's list had none in common (so adb reports clearly).
+    has_matched_abi = any(abi in allowed for _e, abi in abi_splits if abi)
+    if not has_matched_abi:
+        return list(split_entries)
+    return matching
 
 
 @dataclass
@@ -268,17 +418,46 @@ class InstallResult:
     detail: str
 
 
-def install_apk(client: AdbClient, apk_path: Path, reinstall: bool = False,
-                allow_downgrade: bool = False, timeout: float = 600) -> InstallResult:
-    """Install an APK and verify the device really reports the package."""
+def install_apk(
+    client: AdbClient,
+    apk_path: Path,
+    reinstall: bool = False,
+    allow_downgrade: bool = False,
+    timeout: float = 600,
+    device_abis: Optional[Sequence[str]] = None,
+) -> InstallResult:
+    """Install an APK or XAPK/APKM/APKS bundle and verify via pm list packages."""
+    apk_path = Path(apk_path)
     info = inspect_apk(apk_path)
-    args = ["install"]
+    flags: List[str] = []
     if reinstall:
-        args.append("-r")
+        flags.append("-r")
     if allow_downgrade:
-        args.append("-d")
-    args.append(str(apk_path))
-    result: AdbResult = client.run(args, timeout=timeout)
+        flags.append("-d")
+
+    if info.is_bundle and info.split_apks:
+        chosen_splits = _filter_bundle_splits(info.split_apks, device_abis)
+        with tempfile.TemporaryDirectory(prefix="ftv-xapk-") as tmpdir:
+            extracted_paths: List[str] = []
+            try:
+                with zipfile.ZipFile(apk_path) as archive:
+                    for idx, entry in enumerate(chosen_splits):
+                        safe_name = f"{idx:02d}-{Path(entry).name}"
+                        out_file = Path(tmpdir) / safe_name
+                        out_file.write_bytes(archive.read(entry))
+                        extracted_paths.append(str(out_file))
+            except (zipfile.BadZipFile, OSError) as exc:
+                return InstallResult(
+                    ok=False, verified=False, package=info.package,
+                    command="install-multiple",
+                    output=str(exc),
+                    detail=f"Could not extract bundle splits: {exc}",
+                )
+            args = ["install-multiple", *flags, *extracted_paths]
+            result: AdbResult = client.run(args, timeout=timeout)
+    else:
+        args = ["install", *flags, str(apk_path)]
+        result = client.run(args, timeout=timeout)
 
     verified = False
     if info.package:
@@ -295,6 +474,12 @@ def install_apk(client: AdbClient, apk_path: Path, reinstall: bool = False,
             detail = f"The device does not list {info.package} after the install."
     else:
         detail = "The package name was unknown, so installation could not be verified."
+
+    if info.is_bundle and info.obb_files:
+        detail += (
+            f" Note: this bundle contains {len(info.obb_files)} OBB file(s) that may "
+            "need manual copy to /sdcard/Android/obb/ if required by the app."
+        )
 
     return InstallResult(
         ok=result.ok, verified=verified, package=info.package,

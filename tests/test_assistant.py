@@ -523,3 +523,23 @@ def test_clean_my_fire_tv_intents_and_stremio_split():
     ]
     for step in plan.steps:
         assert step.capability in AssistantEngine.CAPABILITIES
+
+
+def test_optimizer_nlu_and_plans():
+    fix = nlu.interpret("fix my buffering")
+    assert fix.intent == nlu.OPTIMIZER_FIX_BUFFERING
+    fix_plan = planner.build(fix)
+    for step in fix_plan.steps:
+        assert step.capability in AssistantEngine.CAPABILITIES
+
+    vpn = nlu.interpret("check vpn status")
+    assert vpn.intent == nlu.OPTIMIZER_VPN
+    vpn_plan = planner.build(vpn)
+    for step in vpn_plan.steps:
+        assert step.capability in AssistantEngine.CAPABILITIES
+
+    spd = nlu.interpret("run a speed test")
+    assert spd.intent == nlu.OPTIMIZER_NETWORK
+    spd_plan = planner.build(spd)
+    for step in spd_plan.steps:
+        assert step.capability in AssistantEngine.CAPABILITIES

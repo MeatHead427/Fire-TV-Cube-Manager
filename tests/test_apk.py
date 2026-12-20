@@ -144,3 +144,73 @@ def test_inspect_apk_handles_non_zip(tmp_path):
     path.write_bytes(b"this is not a zip file")
     info = inspect_apk(path)
     assert info.error and not info.parsed
+
+
+def make_xapk(target: Path) -> Path:
+    import io
+    import json
+
+    def _build_split(include_manifest: bool, abi: str = "") -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as inner:
+            if include_manifest:
+                inner.writestr("AndroidManifest.xml", build_manifest())
+            if abi:
+                inner.writestr(f"lib/{abi}/libdemo.so", b"\x7fELF")
+            inner.writestr("META-INF/CERT.RSA", b"\x30\x82")
+        return buf.getvalue()
+
+    manifest_json = {
+        "xapk_version": 2,
+        "package_name": "com.example.demo",
+        "version_name": "1.2.3",
+        "version_code": "120",
+        "split_apks": [
+            {"file": "com.example.demo.apk", "id": "base"},
+            {"file": "config.armeabi_v7a.apk", "id": "config.armeabi_v7a"},
+            {"file": "config.arm64_v8a.apk", "id": "config.arm64_v8a"},
+        ],
+    }
+    with zipfile.ZipFile(target, "w") as archive:
+        archive.writestr("manifest.json", json.dumps(manifest_json))
+        archive.writestr("com.example.demo.apk", _build_split(True))
+        archive.writestr("config.armeabi_v7a.apk", _build_split(False, "armeabi-v7a"))
+        archive.writestr("config.arm64_v8a.apk", _build_split(False, "arm64-v8a"))
+        archive.writestr("Android/obb/com.example.demo/main.120.com.example.demo.obb", b"obb")
+    return target
+
+
+def test_inspect_xapk_bundle_and_install_multiple(tmp_path):
+    from app.adbutil import AdbResult
+    from app.apkmeta import install_apk
+
+    xapk = make_xapk(tmp_path / "demo.xapk")
+    info = inspect_apk(xapk)
+    assert info.is_bundle is True
+    assert info.bundle_type == "xapk"
+    assert info.parsed is True
+    assert info.package == "com.example.demo"
+    assert info.version_name == "1.2.3"
+    assert sorted(info.abis) == ["arm64-v8a", "armeabi-v7a"]
+    assert len(info.split_apks) == 3
+    assert len(info.obb_files) == 1
+
+    captured = {}
+
+    class FakeClient:
+        def run(self, args, timeout=600):
+            captured["args"] = list(args)
+            return AdbResult("adb " + " ".join(args), 0, "Success", "")
+
+        def shell(self, cmd, timeout=60):
+            return AdbResult(cmd, 0, "package:com.example.demo\n", "")
+
+    res = install_apk(FakeClient(), xapk, reinstall=True, device_abis=["arm64-v8a"])
+    assert res.verified is True
+    assert captured["args"][0] == "install-multiple"
+    assert "-r" in captured["args"]
+    joined = " ".join(captured["args"])
+    assert "com.example.demo.apk" in joined
+    assert "config.arm64_v8a.apk" in joined
+    assert "config.armeabi_v7a.apk" not in joined
+    assert "OBB" in res.detail

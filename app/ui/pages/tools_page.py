@@ -38,7 +38,7 @@ class ToolsPage(BasePage):
                        "read-only diagnostics or send an explicit ADB command.").pack(
             anchor="w")
 
-        install = Card(body, theme, "Install an application (APK)")
+        install = Card(body, theme, "Install an application (APK or XAPK bundle)")
         install.pack(fill="x", padx=pad, pady=(0, theme.px(12)))
         row = tk.Frame(install.body, bg=COLORS["surface"])
         row.pack(fill="x")
@@ -58,9 +58,9 @@ class ToolsPage(BasePage):
                                 relief="flat", wrap="word", padx=theme.px(10),
                                 pady=theme.px(8))
         self.apk_info.pack(fill="x", pady=(theme.px(10), 0))
-        self.apk_info.insert("1.0", "Choose an APK file to read its package name, minimum "
-                                    "Android version, supported CPU architectures and "
-                                    "signature files before installing.")
+        self.apk_info.insert("1.0", "Choose an APK, XAPK, APKM, or APKS bundle to read "
+                                    "its package name, split APKs, minimum Android "
+                                    "version, CPU architectures and signature files.")
         self.apk_info.configure(state="disabled")
         self._apk_path = None
         self._apk_info = None
@@ -143,6 +143,10 @@ class ToolsPage(BasePage):
             bg=COLORS["surface"], fg=COLORS["text_muted"], font=theme.small, anchor="w")
         self.remote_status.pack(fill="x", pady=(theme.px(8), 0))
 
+        self.tools_dock_frame = tk.Frame(remote.body, bg=COLORS["surface"])
+        self.tools_dock_frame.pack(fill="x", pady=(theme.px(8), 0))
+        self._render_tools_dock()
+
         launch = Card(body, theme, "Open an application on the TV")
         launch.pack(fill="x", padx=pad, pady=(0, theme.px(12)))
         launch_row = tk.Frame(launch.body, bg=COLORS["surface"])
@@ -190,6 +194,24 @@ class ToolsPage(BasePage):
         command_entry.bind("<Return>", lambda _e: self.run_command())
         ttk.Button(console_row, text="RUN", style="TButton",
                    command=self.run_command).pack(side="left", padx=(theme.px(8), 0))
+
+        chips_row = tk.Frame(console.body, bg=COLORS["surface"])
+        chips_row.pack(fill="x", pady=(theme.px(6), 0))
+        quick_cmds = (
+            ("Top RAM", "cat /proc/meminfo | head -n 6"),
+            ("Running Apps", "ps -A | grep -E 'u0_' | head -n 25"),
+            ("VPN Status", "ip -o addr show | grep -E 'tun|wg|ppp|ipsec' || echo no-vpn-tunnel"),
+            ("DNS Servers", "getprop net.dns1; getprop net.dns2"),
+            ("Wi-Fi Signal", "dumpsys wifi | grep -E 'SSID|RSSI|Link speed' | head -n 5"),
+            ("Foreground App", "dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp'"),
+            ("Storage df", "df -h /data"),
+            ("Trim Caches", "pm trim-caches 9999999999"),
+        )
+        for label, cmd_text in quick_cmds:
+            ttk.Button(
+                chips_row, text=label, style="Chip.TButton",
+                command=lambda c=cmd_text: self._run_chip(c),
+            ).pack(side="left", padx=(0, theme.px(5)), pady=theme.px(2))
         self.console_text = tk.Text(console.body, bg=COLORS["surface_alt"],
                                     fg=COLORS["text_dim"], font=theme.mono, height=10,
                                     relief="flat", wrap="word", padx=theme.px(10),
@@ -199,15 +221,38 @@ class ToolsPage(BasePage):
     # ---------------------------------------------------------------- lifecycle
     def on_show(self) -> None:
         self.refresh_package_choices()
+        self._render_tools_dock()
 
     def on_event(self, event, payload=None) -> None:
         if event in (Event.INVENTORY, Event.DEVICE):
             self.refresh_package_choices()
+            self._render_tools_dock()
+
+    def _render_tools_dock(self) -> None:
+        for child in self.tools_dock_frame.winfo_children():
+            child.destroy()
+        tk.Label(self.tools_dock_frame, text="QUICK LAUNCH:", bg=COLORS["surface"],
+                 fg=COLORS["text_muted"], font=self.theme.font(8.5, "bold")).pack(
+            side="left", padx=(0, self.theme.px(8)))
+        for pkg_name, label in self.controller.favorite_packages()[:6]:
+            ttk.Button(
+                self.tools_dock_frame, text=label, style="Chip.TButton",
+                command=lambda p=pkg_name: self.app.run_package_action(p, "open"),
+            ).pack(side="left", padx=(0, self.theme.px(5)))
+
+    def _run_chip(self, cmd_text: str) -> None:
+        self.command_var.set(cmd_text)
+        self.run_command()
     # --------------------------------------------------------------- APK tools
     def browse_apk(self) -> None:
         path = filedialog.askopenfilename(
-            title="Choose an APK file",
-            filetypes=[("Android packages", "*.apk"), ("All files", "*.*")])
+            title="Choose an APK or XAPK bundle",
+            filetypes=[
+                ("Android packages & bundles", "*.apk *.xapk *.apkm *.apks"),
+                ("APK files", "*.apk"),
+                ("Split bundles", "*.xapk *.apkm *.apks"),
+                ("All files", "*.*"),
+            ])
         if path:
             self.apk_var.set(path)
             self.inspect_file()
@@ -256,6 +301,14 @@ class ToolsPage(BasePage):
             f"CPU architectures: {', '.join(info.abis) or 'none (no native libraries)'}",
             f"Signature files:  {', '.join(info.signature_files) or 'none found'}",
         ]
+        if getattr(info, "is_bundle", False):
+            lines.insert(
+                4,
+                f"Bundle type:     {info.bundle_type.upper()} "
+                f"({len(info.split_apks)} split APK(s)"
+                + (f", {len(info.obb_files)} OBB file(s)" if info.obb_files else "")
+                + ")",
+            )
         if info.error:
             lines.append(f"Problem:         {info.error}")
 

@@ -9,8 +9,9 @@ from ... import cleaner
 from ...controller import ConnectionState, Event
 from ...formatting import human_bytes, human_duration, human_kb
 from ..theme import COLORS
-from ..widgets import (Card, KeyValueGrid, ScrollFrame, SectionHeading, StatTile,
-                       StatusPill, show_info)
+from ..widgets import (Card, DataTable, Dialog, KeyValueGrid, MeterRow,
+                       ScrollFrame, SectionHeading, StatTile, StatusPill,
+                       show_info)
 from . import BasePage
 
 SUMMARY_KEYS = (
@@ -164,6 +165,58 @@ class DashboardPage(BasePage):
         for key in SUMMARY_KEYS:
             self.grid_info.add(key, "\u2014", muted=True)
 
+        # -------------------------------------------- TV Optimizer quick strip
+        opt_card = Card(
+            body, theme, "TV Optimizer Quick Strip",
+            "Live meters & 1-click buffering fixes",
+            accent_color=COLORS["green"],
+        )
+        opt_card.pack(fill="x", padx=pad, pady=(0, theme.px(12)))
+        opt_meters = tk.Frame(opt_card.body, bg=COLORS["surface"])
+        opt_meters.pack(fill="x", pady=(0, theme.px(10)))
+        opt_meters.grid_columnconfigure(0, weight=1, uniform="dash_meter")
+        opt_meters.grid_columnconfigure(1, weight=1, uniform="dash_meter")
+        self.dash_ram_meter = MeterRow(opt_meters, theme, "Memory (RAM)")
+        self.dash_ram_meter.grid(row=0, column=0, sticky="ew", padx=(0, theme.px(10)))
+        self.dash_storage_meter = MeterRow(opt_meters, theme, "Internal storage (/data)")
+        self.dash_storage_meter.grid(row=0, column=1, sticky="ew", padx=(theme.px(10), 0))
+
+        opt_btns = tk.Frame(opt_card.body, bg=COLORS["surface"])
+        opt_btns.pack(fill="x")
+        ttk.Button(
+            opt_btns, text="FIX MY BUFFERING", style="Success.TButton",
+            command=lambda: self.app.open_optimizer("fix_buffering"),
+        ).pack(side="left")
+        ttk.Button(
+            opt_btns, text="OPEN TV OPTIMIZER", style="Accent.TButton",
+            command=lambda: self.app.show_page("optimizer"),
+        ).pack(side="left", padx=(theme.px(8), 0))
+        ttk.Button(
+            opt_btns, text="VPN & SPEED CHECK", style="TButton",
+            command=lambda: self.app.open_optimizer("network"),
+        ).pack(side="left", padx=(theme.px(8), 0))
+        ttk.Button(
+            opt_btns, text="VIRTUAL REMOTE", style="Ghost.TButton",
+            command=lambda: self.app.show_page("tools"),
+        ).pack(side="left", padx=(theme.px(8), 0))
+
+        # ------------------------------------------- Favorite Apps launch dock
+        dock_card = Card(
+            body, theme, "Favorite Apps Quick-Launch Dock",
+            "One-click remote launch",
+            accent_color=COLORS["cyan"],
+        )
+        dock_card.pack(fill="x", padx=pad, pady=(0, theme.px(12)))
+        dock_top = tk.Frame(dock_card.body, bg=COLORS["surface"])
+        dock_top.pack(fill="x")
+        self.dock_frame = tk.Frame(dock_top, bg=COLORS["surface"])
+        self.dock_frame.pack(side="left", fill="x", expand=True)
+        ttk.Button(
+            dock_top, text="EDIT FAVORITES", style="Ghost.TButton",
+            command=self._edit_favorites,
+        ).pack(side="right", padx=(theme.px(8), 0))
+        self._render_dock()
+
         # ------------------------------------------------------ clean my fire tv
         clean_card = Card(body, theme, "Clean My Fire TV",
                           "Automated bloatware, telemetry and paid-service cleanup")
@@ -201,6 +254,7 @@ class DashboardPage(BasePage):
         grid = tk.Frame(actions.body, bg=COLORS["surface"])
         grid.pack(fill="x")
         entries = [
+            ("TV OPTIMIZER", "optimizer"),
             ("TALK TO MANAGER", "manager"),
             ("SIDELOAD APPS", "sideload"),
             ("MANAGE STREMIO", "stremio"),
@@ -229,6 +283,38 @@ class DashboardPage(BasePage):
         preset = cleaner.get_preset(self.quick_clean_var.get())
         self.quick_clean_desc.configure(text=preset.description)
         self.controller.settings.set("clean_preset", preset.key)
+
+    def _render_dock(self) -> None:
+        for child in self.dock_frame.winfo_children():
+            child.destroy()
+        favorites = self.controller.favorite_packages()
+        for pkg_name, label in favorites:
+            ttk.Button(
+                self.dock_frame, text=label, style="Chip.TButton",
+                command=lambda p=pkg_name: self._launch_favorite(p),
+            ).pack(side="left", padx=(0, self.theme.px(6)), pady=self.theme.px(2))
+
+    def _launch_favorite(self, package: str) -> None:
+        if not self.connected():
+            show_info(self, self.theme, "Not connected",
+                      "Connect to the Fire TV Cube to launch apps.")
+            return
+        self.app.run_package_action(package, "open")
+
+    def _edit_favorites(self) -> None:
+        pkgs = [
+            p for p in self.packages()
+            if p.enabled and not p.uninstalled_for_user
+        ]
+        if not pkgs:
+            show_info(self, self.theme, "No app list yet",
+                      "Connect and refresh Installed Apps first to pick custom favorites.")
+            return
+        dialog = FavoritesDialog(self, self.theme, pkgs, self.controller)
+        chosen = dialog.show()
+        if chosen is not None:
+            self.controller.settings.set("favorite_apps", chosen)
+            self._render_dock()
 
     def _run_quick_clean(self) -> None:
         preset = cleaner.get_preset(self.quick_clean_var.get())
@@ -285,8 +371,11 @@ class DashboardPage(BasePage):
             self.tile_os.set("\u2014", "Version unknown")
             self.tile_storage.set("\u2014", "Available space")
             self.tile_apps.set("\u2014", "Installed packages")
+            self.dash_ram_meter.set(None, "\u2014", "Not connected")
+            self.dash_storage_meter.set(None, "\u2014", "Not connected")
             for key in SUMMARY_KEYS:
                 self.grid_info.set(key, "\u2014", muted=True)
+            self._render_dock()
             return
 
         self.tile_device.set(snapshot.model_title,
@@ -333,3 +422,63 @@ class DashboardPage(BasePage):
         unknown = ("Not reported", "Unknown", "Not exposed", "Unavailable")
         for key, value in rows.items():
             self.grid_info.set(key, value, muted=value in unknown)
+
+        # Update live dashboard telemetry meters.
+        if snapshot.ram_total_kb and snapshot.ram_available_kb is not None:
+            used_pct = ((snapshot.ram_total_kb - snapshot.ram_available_kb)
+                        / snapshot.ram_total_kb) * 100.0
+            self.dash_ram_meter.set(
+                used_pct,
+                f"{human_kb(snapshot.ram_available_kb)} free",
+                f"{used_pct:.0f}% used of {human_kb(snapshot.ram_total_kb)}",
+            )
+        self.dash_storage_meter.set(
+            snapshot.storage_percent,
+            f"{human_bytes(snapshot.storage_avail_bytes)} free",
+            f"of {human_bytes(snapshot.storage_total_bytes)} ({used_hint})",
+        )
+        self._render_dock()
+
+
+class FavoritesDialog(Dialog):
+    """Picker for pinning favorite Fire TV apps to the quick-launch dock."""
+
+    def __init__(self, parent, theme, packages, controller):
+        super().__init__(parent, theme, "Edit Favorite Apps Dock",
+                         width=720, height=560, resizable=True)
+        saved = set(str(p).strip() for p in (controller.settings.get("favorite_apps", []) or []))
+        tk.Label(
+            self.body,
+            text="Tick the apps you want pinned to the Favorite Apps Quick-Launch Dock "
+                 "on the Dashboard and Device Tools screens.",
+            bg=COLORS["bg"], fg=COLORS["text_dim"], font=theme.base,
+            justify="left", anchor="w", wraplength=theme.px(660),
+        ).pack(fill="x", pady=(0, theme.px(8)))
+
+        rows = [{
+            "iid": pkg.name,
+            "checked": pkg.name in saved,
+            "name": pkg.display_label,
+            "package": pkg.name,
+            "type": pkg.location_label,
+            "tag": "normal",
+        } for pkg in sorted(packages, key=lambda p: p.label.lower())]
+
+        self.table = DataTable(
+            self.body,
+            [("name", "Application", 230, "w"),
+             ("package", "Package name", 290, "w"),
+             ("type", "Type", 120, "w")],
+            theme, check_column=True, height=14,
+        )
+        self.table.pack(fill="both", expand=True)
+        self.table.set_rows(rows)
+
+        ttk.Button(self.footer, text="SAVE FAVORITES", style="Accent.TButton",
+                   command=self._save).pack(side="right")
+        ttk.Button(self.footer, text="Cancel", style="Ghost.TButton",
+                   command=self.destroy).pack(side="right", padx=(0, theme.px(8)))
+
+    def _save(self) -> None:
+        self.result = list(self.table.checked_ids())
+        self.destroy()

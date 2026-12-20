@@ -65,6 +65,10 @@ class AssistantEngine:
         "device.screenshot": "_cap_screenshot",
         "device.clean_preview": "_cap_clean_preview",
         "device.clean_apply": "_cap_clean_apply",
+        "optimizer.diagnose": "_cap_optimizer_diagnose",
+        "optimizer.fix_buffering": "_cap_optimizer_fix_buffering",
+        "optimizer.vpn": "_cap_optimizer_vpn",
+        "optimizer.network": "_cap_optimizer_network",
         "app.inventory": "_cap_inventory",
         "app.open": "_cap_open_app",
         "kodi.detect": "_cap_kodi_detect",
@@ -1224,6 +1228,52 @@ class AssistantEngine:
             "verified": verified_count,
             "total": total_ops,
         }
+
+    # ------------------------------------------------------------ TV Optimizer
+    def _cap_optimizer_diagnose(self, step: StepSpec, context: Dict[str, Any],
+                                emit: Emit, should_stop: StopCheck) -> CapabilityResult:
+        diag = self.controller.diagnose_buffering(run_pings=True)
+        context["optimizer_diag"] = diag
+        detail = (
+            f"Health score {diag.health_score}/100 ({diag.grade}). "
+            + "; ".join(diag.findings)
+        )
+        return "ok", detail, {"score": diag.health_score, "grade": diag.grade,
+                              "stoppable": len(diag.stoppable_apps)}
+
+    def _cap_optimizer_fix_buffering(self, step: StepSpec, context: Dict[str, Any],
+                                     emit: Emit, should_stop: StopCheck) -> CapabilityResult:
+        res = self.controller.run_fix_my_buffering(
+            trim_caches=True, stop_background=True, speed_boost=False
+        )
+        return "ok", res.summary, {
+            "stopped": sum(1 for _n, ok in res.stopped_apps if ok),
+            "protected": len(res.skipped_whitelisted),
+        }
+
+    def _cap_optimizer_vpn(self, step: StepSpec, context: Dict[str, Any],
+                           emit: Emit, should_stop: StopCheck) -> CapabilityResult:
+        status = self.controller.detect_vpn_status()
+        dns = ", ".join(status.dns_servers) or "none reported"
+        gw = status.gateway_ip or "unknown"
+        return "ok", f"{status.summary} | DNS: {dns} | Gateway: {gw}", {
+            "active": status.active,
+            "interfaces": status.interfaces,
+            "dns_servers": status.dns_servers,
+            "gateway_ip": status.gateway_ip,
+        }
+
+    def _cap_optimizer_network(self, step: StepSpec, context: Dict[str, Any],
+                               emit: Emit, should_stop: StopCheck) -> CapabilityResult:
+        report = self.controller.run_network_diagnostics(run_speed_test=True)
+        speed_txt = f"{report.download_mbps:.1f} Mbps" if report.download_mbps is not None else "unavailable"
+        ping_parts = [
+            f"{p.label}: {p.avg_ms:.1f} ms" if p.avg_ms is not None else f"{p.label}: timeout"
+            for p in report.pings
+        ]
+        detail = f"Download: {speed_txt} ({report.best_video_label}) | " + " | ".join(ping_parts)
+        return "ok", detail, {"download_mbps": report.download_mbps,
+                              "best_video": report.best_video_label}
 
     # ---------------------------------------------------------------- guidance
     def instructions(self, context: Dict[str, Any]) -> List[str]:

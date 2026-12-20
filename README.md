@@ -12,13 +12,40 @@ inspect, manage, organise and safely clean it up — without typing ADB commands
 **Designer:** Kenneth Smith  
 **GitHub Handle:** [MeatHead427](https://github.com/MeatHead427)  
 **Support / Donate:** [Ko-fi (meathead427)](https://ko-fi.com/meathead427)  
-**Version:** 1.6.1 (SIDELOAD: NOVA Video Player, eleven applications)  
+**Version:** 1.7.0 (TV Optimizer, XAPK Bundles, /sdcard Scanner & Modern UI)  
 **License:** [MIT](LICENSE) — open source and free to fork, modify, and contribute  
 **Built for:** Windows 10 / 11 · Python 3.10+ (stdlib only) · ADB (Android SDK Platform Tools)
 
 ---
 
-## 0.0 What is new in 1.6.1 — SIDELOAD: NOVA Video Player (eleven applications)
+## 0.0 What is new in 1.7.0 — TV Optimizer, XAPK Bundles & Modern UI
+
+Integrates the remote-ADB equivalents of **TROYPOINT TV Optimizer** directly into the
+Windows desktop manager — working around Amazon's block on local loopback ADB inside Fire OS
+while staying 100% Python standard library and keeping every safety guarantee.
+
+* **New `TV Optimizer` page** (under **Clean & Optimize**): 1-click **Fix My Buffering**,
+  buffering diagnosis & health score (0–100), live RAM/storage/Wi-Fi/foreground app
+  telemetry, VPN tunnel & DNS check, Fire TV ping tests, bounded LAN speed test with video
+  format readiness (`4K HDR`, `4K SDR`, `1080p`, `720p`), LAN scanner, router admin link,
+  **App Whitelist** (auto-protects VPN clients), and **Scheduled Maintenance**.
+* **Storage `/sdcard` scanner**: find and safely delete leftover `.apk`, `.xapk`, `.zip`
+  and large files from `/sdcard/Download`, `Downloader`, `Movies`, and `Documents` with
+  strict path validation and deletion verification.
+* **XAPK / APKM / APKS bundle installer**: inspect split APKs/OBBs and install via
+  `adb install-multiple` with automatic ABI filtering for your Fire TV Cube.
+* **UI Modernization**: refreshed dark palette with emerald/cyan accents, `Card` accent
+  bars, `MeterRow` telemetry bars, header **VPN status pill** + disconnect alerts,
+  Dashboard **TV Optimizer Quick Strip**, customizable **Favorite Apps Quick-Launch Dock**,
+  Quick ADB command chips in **Device Tools**, and `Safety tier` column in **Clean Review**.
+* **Talk to Manager**: understands `"fix my buffering"`, `"boost ram"`, `"check vpn"`, and
+  `"speed test"`.
+
+Details: [docs/RELEASE-1.7.0.md](docs/RELEASE-1.7.0.md)
+
+---
+
+## 0.0b What was new in 1.6.1 — SIDELOAD: NOVA Video Player (eleven applications)
 
 The **Sideload** catalog gains a second open-source player, so the tab now shows
 **eleven** applications. NOVA Video Player (`org.courville.nova`) plays your own
