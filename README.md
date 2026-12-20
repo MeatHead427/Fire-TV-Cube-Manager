@@ -295,7 +295,7 @@ Full details, including the honest limits, are in
 ## 1. Installation & Running
 
 ### Option A — Windows Installer (Recommended)
-1. Download **`Fire-TV-Cube-Manager-v1.6.0-Windows-Installer.zip`** from the
+1. Download **`Fire-TV-Cube-Manager-v1.7.2-Windows-Installer.zip`** from the
    [Releases page](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases).
 2. Extract the archive and double-click **`Install.cmd`**.
 3. The installer copies the app to `%LOCALAPPDATA%\Programs\Fire TV Cube Manager`,
@@ -304,7 +304,7 @@ Full details, including the honest limits, are in
    Platform Tools (`adb.exe`) if ADB is not already installed.
 
 ### Option B — Portable Single-File Executable
-1. Download **`Fire-TV-Cube-Manager-v1.6.0-Windows-Portable.exe`** from
+1. Download **`Fire-TV-Cube-Manager-v1.7.2-Windows-Portable.exe`** from
    [Releases](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases).
 2. Double-click it to run directly with zero installation.
 
