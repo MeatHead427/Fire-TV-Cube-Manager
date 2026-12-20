@@ -613,6 +613,74 @@ class Controller:
             ("com.amazon.avod.thirdpartyclient", "Prime Video"),
         ]
 
+    _KNOWN_SIDELOAD_PACKAGES = frozenset({
+        "com.stremio.one",
+        "org.xbmc.kodi",
+        "org.smarttube.stable",
+        "com.teamsmart.videomanager.tv",
+        "org.courville.nova",
+        "org.videolan.vlc",
+        "org.jellyfin.androidtv",
+    })
+    _STORE_INSTALLERS = frozenset({
+        "com.amazon.venezia",
+        "com.amazon.ftv.appstore",
+        "com.amazon.device.software.ota",
+        "com.android.vending",
+    })
+
+    def sideloaded_packages(self, include_all_user: bool = False) -> List[PackageInfo]:
+        """Return installed sideloaded user packages (or all user apps when asked)."""
+        results: List[PackageInfo] = []
+        for pkg in self.current_packages():
+            if pkg.is_system or pkg.uninstalled_for_user:
+                continue
+            if include_all_user:
+                results.append(pkg)
+                continue
+            installer = (pkg.installer or "").strip()
+            if (
+                "Likely sideloaded" in pkg.installation_source
+                or installer not in self._STORE_INSTALLERS
+                or pkg.name in self._KNOWN_SIDELOAD_PACKAGES
+            ):
+                results.append(pkg)
+        results.sort(key=lambda p: p.label.lower())
+        return results
+
+    def backup_package_apk(self, package: str) -> Tuple[Optional[Path], str]:
+        """Pull an installed package's base APK into ``%LOCALAPPDATA%\\...\\backups\\apks``."""
+        pkg = (package or "").strip()
+        if not re.match(r"^[A-Za-z0-9._]+$", pkg):
+            return None, f"Invalid package name: {package!r}"
+        if not self.adb.serial:
+            return None, "Not connected to a Fire TV Cube."
+        res = self.adb.shell(f"pm path {pkg}", timeout=20)
+        if not res.ok:
+            return None, f"Could not locate APK on device: {res.summary(160)}"
+        candidates: List[str] = []
+        for raw in res.stdout.splitlines():
+            line = raw.strip()
+            if line.startswith("package:"):
+                remote = line[len("package:"):].strip()
+                if remote:
+                    candidates.append(remote)
+        if not candidates:
+            return None, f"The device reported no APK path for {pkg}."
+        remote_path = next((c for c in candidates if c.endswith("base.apk")), candidates[0])
+        backup_dir = paths.BACKUP_DIR / "apks"
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        target = backup_dir / f"{pkg}-{stamp}.apk"
+        pull_res = self.adb.pull(remote_path, target, timeout=180)
+        if pull_res.ok and target.exists() and target.stat().st_size > 1024:
+            return target, f"APK backed up to {target}"
+        try:
+            target.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return None, pull_res.summary(200) or "APK backup failed or produced an empty file."
+
     # ------------------------------------------------------------- diagnostics
     def diagnostics(self, progress: Optional[Callable[[str], None]] = None
                     ) -> List[Tuple[str, str, str]]:

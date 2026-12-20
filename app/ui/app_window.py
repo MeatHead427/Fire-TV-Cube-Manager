@@ -44,7 +44,7 @@ NAV_GROUPS = (
     )),
     ("APPS & STREAMING", (
         ("sideload", "Sideload", "\u2913"),
-        ("stremio", "Manage Stremio", "\u25b6"),
+        ("stremio", "Manage Sideloaded", "\u25b6"),
     )),
     ("SYSTEM & TOOLS", (
         ("tools", "Device Tools", "\u2692"),
@@ -354,6 +354,13 @@ class AppWindow(tk.Tk):
             self.set_status(payload)
         if event == Event.STATE and isinstance(payload, ConnectionState):
             self.set_status(payload.label)
+        if event in (Event.INVENTORY, Event.STATE) and "stremio" in self._nav:
+            if controller.inventory is not None:
+                count = len(controller.sideloaded_packages())
+                nav_text = f"Manage Sideloaded ({count})"
+            else:
+                nav_text = "Manage Sideloaded"
+            self._nav["stremio"]["text"].configure(text=nav_text)
         for page in self._pages.values():
             try:
                 page.on_event(event, payload)

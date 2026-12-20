@@ -12,13 +12,29 @@ inspect, manage, organise and safely clean it up — without typing ADB commands
 **Designer:** Kenneth Smith  
 **GitHub Handle:** [MeatHead427](https://github.com/MeatHead427)  
 **Support / Donate:** [Ko-fi (meathead427)](https://ko-fi.com/meathead427)  
-**Version:** 1.7.0 (TV Optimizer, XAPK Bundles, /sdcard Scanner & Modern UI)  
+**Version:** 1.7.1 (Manage Sideloaded Apps, TV Optimizer, XAPK Bundles & Modern UI)  
 **License:** [MIT](LICENSE) — open source and free to fork, modify, and contribute  
 **Built for:** Windows 10 / 11 · Python 3.10+ (stdlib only) · ADB (Android SDK Platform Tools)
 
 ---
 
-## 0.0 What is new in 1.7.0 — TV Optimizer, XAPK Bundles & Modern UI
+## 0.0 What is new in 1.7.1 — Manage Sideloaded Apps
+
+Upgrades **Manage Stremio** under **Apps & Streaming** to **Manage Sideloaded** (with live
+app count once the Fire TV Cube is scanned):
+
+* **Manage any sideloaded app:** Automatically lists detected sideloaded packages (with a
+  toggle for **All User Apps** and search) once the device is scanned.
+* **Per-app controls:** Launch, Force Stop (with VPN/whitelist warning), reversible
+  Disable/Enable, Uninstall, **Back Up APK** (`adb pull` into `%LOCALAPPDATA%\FireTVCubeManager\backups\apks`),
+  Whitelist toggle, Pin to Quick-Launch Dock, double-click details dossier, and quick
+  access to **Kodi Manager** when Kodi is installed.
+* **All Stremio deep tools preserved:** `STREMIO STATUS`, `STREMIO ADD-ONS`,
+  `TORRENTIO STATUS`, and `PAID ADD-ON CLEANUP` remain directly underneath.
+
+---
+
+## 0.0a What was new in 1.7.0 — TV Optimizer, XAPK Bundles & Modern UI
 
 Integrates the remote-ADB equivalents of **TROYPOINT TV Optimizer** directly into the
 Windows desktop manager — working around Amazon's block on local loopback ADB inside Fire OS

@@ -299,3 +299,64 @@ def test_cleaner_whitelist_excludes_custom_and_vpn_packages():
         whitelist=["com.example.keep"],
     )
     assert plan.stop_background_packages == ["com.example.stream"]
+
+
+def test_controller_sideloaded_packages_and_backup_apk(tmp_path):
+    from app.controller import Controller
+    from app.history import HistoryStore
+    from app.packages import InventoryResult
+    from app.settings import Settings
+
+    settings = Settings(tmp_path / "settings.json")
+    store = HistoryStore(tmp_path / "history.db")
+    try:
+        ctrl = Controller(settings, store)
+        ctrl.inventory = InventoryResult(packages=[
+            PackageInfo(name="com.example.sideload", label="My Sideload",
+                        is_system=False, enabled=True, code_path="/data/app/x/base.apk"),
+            PackageInfo(name="com.amazon.storeapp", label="Store App",
+                        is_system=False, enabled=True, installer="com.amazon.venezia",
+                        code_path="/data/app/y/base.apk"),
+            PackageInfo(name="com.stremio.one", label="Stremio",
+                        is_system=False, enabled=True, installer="com.amazon.venezia",
+                        code_path="/data/app/z/base.apk"),
+            PackageInfo(name="com.amazon.tv.launcher", label="Launcher",
+                        is_system=True, enabled=True, code_path="/system/priv-app/l.apk"),
+        ])
+
+        sl = [p.name for p in ctrl.sideloaded_packages()]
+        assert sl == ["com.example.sideload", "com.stremio.one"]
+
+        all_user = [p.name for p in ctrl.sideloaded_packages(include_all_user=True)]
+        assert all_user == ["com.example.sideload", "com.amazon.storeapp", "com.stremio.one"]
+
+        # backup_package_apk rejects invalid package names immediately.
+        bad_path, bad_msg = ctrl.backup_package_apk("bad;rm -rf /")
+        assert bad_path is None
+        assert "Invalid" in bad_msg
+
+        # backup_package_apk pulls base.apk cleanly when valid and connected.
+        pulled = {}
+
+        class PullAdb:
+            serial = "192.168.1.50:5555"
+
+            def shell(self, cmd, timeout=20):
+                assert cmd == "pm path com.example.sideload"
+                return AdbResult(cmd, 0,
+                                 "package:/data/app/x/split_config.arm64.apk\n"
+                                 "package:/data/app/x/base.apk\n", "")
+
+            def pull(self, remote, target, timeout=180):
+                pulled["remote"] = remote
+                target.write_bytes(b"PK\x03\x04" + b"\x00" * 2048)
+                return AdbResult(f"adb pull {remote} {target}", 0, "1 file pulled", "")
+
+        ctrl.adb = PullAdb()
+        out_path, msg = ctrl.backup_package_apk("com.example.sideload")
+        assert out_path is not None and out_path.exists()
+        assert pulled["remote"] == "/data/app/x/base.apk"
+        assert "backed up" in msg.lower()
+        out_path.unlink(missing_ok=True)
+    finally:
+        store.close()

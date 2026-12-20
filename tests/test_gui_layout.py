@@ -178,6 +178,14 @@ def test_manage_stremio_page_is_in_the_navigation(window):
         assert expected in labels, expected
     # It must be in the sidebar too.
     assert "stremio" in window._nav
+    assert "Manage Sideloaded" in window._nav["stremio"]["text"].cget("text")
+    assert page.sideloaded_table.winfo_ismapped() == 1
+
+    # Attaching a scanned device populates the sideloaded apps table and nav count.
+    attach_fake_device(window)
+    pump(window, 3)
+    assert "Manage Sideloaded (1)" == window._nav["stremio"]["text"].cget("text")
+    assert len(page.sideloaded_table.tree.get_children()) == 1
 
 
 def attach_fake_device(window) -> None:
