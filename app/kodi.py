@@ -60,6 +60,18 @@ GUI_API = {18: "5.14.0", 19: "5.15.0", 20: "5.16.0", 21: "5.17.0", 22: "5.18.0"}
 SKIN_PREFERENCE = (
     "skin.arctic.zephyr.mod",   # Arctic: Zephyr - Reloaded (most widely used)
     "skin.aeon.nox.silvo",      # Aeon Nox: Silvo
+    "skin.ftv",                 # Fire TV-inspired layout
+    "skin.copacetic",           # Modern sleek showcase skin
+    "skin.amber",               # Lightweight & fast for Fire TV hardware
+    "skin.aeon.tajo",           # Feature-rich Aeon fork with clear views
+    "skin.mimic.lr",            # Clean minimal dark skin
+    "skin.xperience1080",       # Modern tile-based 1080p dashboard
+    "skin.confluence",          # Classic Kodi layout, very lightweight
+    "skin.bello.10",            # Elegant media hub with crisp typography
+    "skin.quartz",              # Fast minimalist media center skin
+    "skin.metropolis",          # High-contrast modern widescreen skin
+    "skin.unity",               # Clean bright/dark customizable layout
+    "skin.transparency",        # Full fanart-driven backdrop showcase
     "skin.estuary",             # Kodi default
     "skin.estouchy",            # Kodi touch default
 )
@@ -67,8 +79,39 @@ SKIN_PREFERENCE = (
 SKIN_TITLES = {
     "skin.arctic.zephyr.mod": "Arctic: Zephyr - Reloaded",
     "skin.aeon.nox.silvo": "Aeon Nox: Silvo",
+    "skin.ftv": "fTV",
+    "skin.copacetic": "Copacetic",
+    "skin.amber": "Amber",
+    "skin.aeon.tajo": "Aeon Tajo",
+    "skin.mimic.lr": "Mimic-LR",
+    "skin.xperience1080": "Xperience1080",
+    "skin.confluence": "Confluence",
+    "skin.bello.10": "Bello 10",
+    "skin.quartz": "Quartz",
+    "skin.metropolis": "Metropolis",
+    "skin.unity": "Unity",
+    "skin.transparency": "Transparency!",
     "skin.estuary": "Estuary (Kodi default)",
     "skin.estouchy": "Estouchy",
+}
+
+SKIN_DESCRIPTIONS = {
+    "skin.arctic.zephyr.mod": "Clean minimalist Netflix/Apple TV look with rich widgets & fanart",
+    "skin.aeon.nox.silvo": "Classic customizable powerhouse with submenus, posters & clearlogos",
+    "skin.ftv": "Fire TV-inspired horizontal streaming hub, built for remote D-pad",
+    "skin.copacetic": "Sleek modern showcase focused on full-screen artwork & crisp typography",
+    "skin.amber": "Ultra-lightweight & super fast on Fire TV hardware, clean shelves",
+    "skin.aeon.tajo": "Modern Aeon fork with bold layouts, live TV & widget support",
+    "skin.mimic.lr": "Minimalist dark skin with fast scrolling and customizable home menu",
+    "skin.xperience1080": "Modern tile-based 1080p dashboard inspired by streaming boxes",
+    "skin.confluence": "Classic Kodi horizontal menu — very fast and familiar",
+    "skin.bello.10": "Polished media hub with clean horizontal cards and subtle animations",
+    "skin.quartz": "Fast, uncluttered minimalist skin tuned for low-memory devices",
+    "skin.metropolis": "High-contrast retro-modern layout with rich media info panels",
+    "skin.unity": "Clean customizable skin offering both light and dark color themes",
+    "skin.transparency": "Full fanart-driven backdrop showcase with classic vertical menu",
+    "skin.estuary": "Official built-in Kodi default skin",
+    "skin.estouchy": "Official built-in touch-screen Kodi skin",
 }
 
 _APK_RE = re.compile(
@@ -1621,5 +1664,254 @@ def dashboard_facts(client, workdir: Path, limit: int = 60) -> DashboardFacts:
                        "reports the sources and leaves the layout to the skin's own "
                        "settings.")
     return facts
+
+
+# ------------------------------------------- top working skins & queue push
+def preview_working_skins(branch: str = "omega",
+                          *, include_defaults: bool = False) -> List[Dict[str, object]]:
+    """Build the curated top working skins list without touching network or device."""
+    rows: List[Dict[str, object]] = []
+    for addon_id in SKIN_PREFERENCE:
+        if not include_defaults and addon_id == "skin.estouchy":
+            continue
+        rows.append({
+            "addon": addon_id,
+            "title": SKIN_TITLES.get(addon_id, addon_id),
+            "description": SKIN_DESCRIPTIONS.get(addon_id, "Official Kodi repository skin"),
+            "version": "",
+            "installed": False,
+            "active": False,
+            "compatible": True,
+            "reason": f"Official Kodi '{branch}' skin",
+            "source": "official Kodi repository",
+            "repo_status": "Official Repo" if addon_id != "skin.estuary" else "Built-in Default",
+            "branch": branch,
+        })
+    return rows
+
+
+def list_working_skins(
+    client,
+    *,
+    fetch: Callable[[str], str] = http_text,
+    branch_override: str = "",
+) -> Tuple[KodiInstall, str, List[Dict[str, object]]]:
+    """Return ``(install, branch, skin_rows)`` verified against official mirror."""
+    connected = bool(getattr(client, "serial", None))
+    install = detect(client) if connected else KodiInstall()
+    branch = branch_override or (branch_for(install.version_name) if install.installed else "") or "omega"
+
+    offline = False
+    try:
+        index = fetch(ADDONS_INDEX.format(branch=branch))
+        available = set(parse_skin_index(index))
+    except Exception:  # noqa: BLE001 - offline falls back cleanly to curated list
+        available = set(SKIN_PREFERENCE)
+        offline = True
+
+    installed: List[str] = []
+    active = ""
+    if connected and install.installed:
+        installed = installed_skins(client)
+        active, _err = read_active_skin(client)
+
+    ordered: List[str] = []
+    seen = set()
+    for addon_id in SKIN_PREFERENCE:
+        if addon_id == "skin.estouchy" and addon_id not in installed:
+            continue
+        if addon_id in available or addon_id in installed or addon_id == "skin.estuary":
+            ordered.append(addon_id)
+            seen.add(addon_id)
+    # Include any extra skins already installed on the device.
+    for addon_id in installed:
+        if addon_id not in seen:
+            ordered.append(addon_id)
+            seen.add(addon_id)
+
+    rows: List[Dict[str, object]] = []
+    for addon_id in ordered:
+        is_installed = addon_id in installed
+        version = ""
+        compatible = True
+        reason = f"Official Kodi '{branch}' skin"
+        if connected and install.installed and is_installed:
+            manifest = read_addon_manifest(client, addon_id)
+            version = manifest.version
+            compatible, reason = gui_compatible(manifest.requires_gui, install.version_name)
+        elif offline:
+            reason = "Cached curated list (mirror unreachable)"
+        repo_status = (
+            "Built-in Default" if addon_id == "skin.estuary"
+            else ("Cached (offline)" if offline else "Working \u00b7 Official Repo")
+        )
+        rows.append({
+            "addon": addon_id,
+            "title": SKIN_TITLES.get(addon_id, addon_id),
+            "description": SKIN_DESCRIPTIONS.get(addon_id, "Official Kodi repository skin"),
+            "version": version,
+            "installed": is_installed,
+            "active": addon_id == active,
+            "compatible": compatible,
+            "reason": reason,
+            "source": "official Kodi repository",
+            "repo_status": repo_status,
+            "branch": branch,
+        })
+    return install, branch, rows
+
+
+@dataclass
+class SkinPushReport:
+    ok: bool = False
+    installed: List[Tuple[str, str]] = field(default_factory=list)
+    dependencies_installed: List[Tuple[str, str]] = field(default_factory=list)
+    activated_skin: str = ""
+    activation_verified: bool = False
+    backup_path: Optional[Path] = None
+    errors: List[str] = field(default_factory=list)
+    log_lines: List[str] = field(default_factory=list)
+
+    def summary(self) -> str:
+        parts: List[str] = []
+        if self.installed:
+            names = ", ".join(f"{SKIN_TITLES.get(aid, aid)} {ver}".strip() for aid, ver in self.installed)
+            parts.append(f"Installed {len(self.installed)} skin(s): {names}")
+        if self.dependencies_installed:
+            parts.append(f"{len(self.dependencies_installed)} dependency(ies) installed")
+        if self.activated_skin:
+            state = "verified active" if self.activation_verified else "activation unverified"
+            parts.append(f"{SKIN_TITLES.get(self.activated_skin, self.activated_skin)} ({state})")
+        if self.errors:
+            parts.append(f"{len(self.errors)} error(s)")
+        return "; ".join(parts) or "Nothing was pushed."
+
+
+def push_skin_update_queue(
+    client,
+    skin_ids: Sequence[str],
+    *,
+    activate_skin_id: str = "",
+    kodi_version: str = "",
+    branch: str = "",
+    download_dir: Path,
+    backup_dir: Path,
+    fetch: Callable[[str], str] = http_text,
+    download: Callable[[str, Path], Tuple[bool, str]] = http_download,
+    progress: Optional[Callable[[str], None]] = None,
+    register_timeout: float = 75.0,
+) -> SkinPushReport:
+    """Download, install, resolve dependencies, and optionally activate queued Kodi skins."""
+    report = SkinPushReport()
+
+    def note(message: str) -> None:
+        report.log_lines.append(message)
+        if progress:
+            progress(message)
+
+    unique_ids = list(dict.fromkeys(s.strip() for s in skin_ids if s and s.strip()))
+    if not unique_ids:
+        report.errors.append("No Kodi skins were queued.")
+        note("Nothing to push — queue is empty.")
+        return report
+
+    if not kodi_version or not branch:
+        install = detect(client)
+        if not install.installed:
+            msg = install.error or "Kodi (org.xbmc.kodi) is not installed on this Fire TV."
+            report.errors.append(msg)
+            note(msg)
+            return report
+        kodi_version = kodi_version or install.version_name
+        branch = branch or branch_for(kodi_version)
+
+    if not branch:
+        msg = f"Kodi version '{kodi_version}' does not map to an official add-on branch."
+        report.errors.append(msg)
+        note(msg)
+        return report
+
+    download_dir = Path(download_dir)
+    backup_dir = Path(backup_dir)
+    download_dir.mkdir(parents=True, exist_ok=True)
+    backup_dir.mkdir(parents=True, exist_ok=True)
+
+    note("Backing up Kodi guisettings.xml before pushing skins\u2026")
+    backup_path, backup_msg = guisettings_backup(client, backup_dir)
+    if backup_path is not None:
+        report.backup_path = backup_path
+        note(f"Backup saved: {backup_path.name}")
+    else:
+        note(f"Backup note: {backup_msg}")
+
+    installed_ids: List[str] = []
+    for addon_id in unique_ids:
+        title = SKIN_TITLES.get(addon_id, addon_id)
+        note(f"Looking up {title} ({addon_id}) in Kodi '{branch}' repo\u2026")
+        pkg, err = find_official_addon(addon_id, branch, fetch=fetch)
+        if pkg is None:
+            report.errors.append(f"{addon_id}: {err}")
+            note(f"ERROR: {err}")
+            continue
+
+        target = download_dir / pkg.filename
+        if not (target.exists() and target.stat().st_size > 50_000):
+            note(f"Downloading {pkg.filename}\u2026")
+            ok, dl_err = download(pkg.url, target)
+            if not ok:
+                report.errors.append(f"{addon_id}: {dl_err}")
+                note(f"ERROR downloading {pkg.filename}: {dl_err}")
+                continue
+        else:
+            note(f"Using cached {pkg.filename}")
+
+        manifest = inspect_addon_zip(target)
+        if manifest.error:
+            report.errors.append(f"{addon_id}: {manifest.error}")
+            note(f"ERROR inspecting {pkg.filename}: {manifest.error}")
+            continue
+
+        note(f"Pushing {title} {pkg.version} to Fire TV Cube\u2026")
+        outcome = install_skin(
+            client, target, kodi_version=kodi_version, workdir=backup_dir,
+            register_timeout=register_timeout,
+        )
+        if not outcome.ok:
+            msg = outcome.detail or outcome.error or "install failed"
+            report.errors.append(f"{addon_id}: {msg}")
+            note(f"ERROR installing {title}: {msg}")
+            continue
+        report.installed.append((addon_id, outcome.version or pkg.version))
+        installed_ids.append(addon_id)
+        note(f"Installed {title} {outcome.version or pkg.version}")
+
+        if manifest.requires():
+            note(f"Checking official dependencies for {title}\u2026")
+            dep_report = ensure_dependencies(
+                client, manifest, branch, fetch=fetch, download_dir=download_dir,
+                workdir=backup_dir, kodi_version=kodi_version,
+                register_timeout=register_timeout,
+            )
+            report.dependencies_installed.extend(dep_report.installed)
+            if dep_report.installed:
+                note("Dependencies installed: " + ", ".join(a for a, _v in dep_report.installed))
+            if dep_report.failed:
+                note("Dependency note: " + "; ".join(dep_report.failed))
+
+    if activate_skin_id and activate_skin_id in installed_ids:
+        title = SKIN_TITLES.get(activate_skin_id, activate_skin_id)
+        note(f"Activating {title} and verifying in kodi.log\u2026")
+        act = activate_skin(client, activate_skin_id, backup_dir=backup_dir)
+        report.activated_skin = activate_skin_id
+        report.activation_verified = bool(act.ok and act.verified)
+        if report.activation_verified:
+            note(f"Activated and verified {title}!")
+        else:
+            msg = act.detail or act.error or "activation could not be verified"
+            report.errors.append(f"activate {activate_skin_id}: {msg}")
+            note(f"Activation warning: {msg}")
+
+    report.ok = bool(report.installed) and not report.errors
+    return report
 
 # --END--

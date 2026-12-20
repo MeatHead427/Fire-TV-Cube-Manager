@@ -11,7 +11,7 @@ from pathlib import Path
 
 APP_NAME = "Fire TV Cube Manager"
 APP_ID = "FireTVCubeManager"
-VERSION = "1.7.1"
+VERSION = "1.7.2"
 AUTHOR = "MeatHead427 | Kenneth Smith"
 DESIGNER = "Kenneth Smith"
 HANDLE = "MeatHead427"

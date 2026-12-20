@@ -11,9 +11,9 @@ import tkinter as tk
 import time
 from pathlib import Path
 from tkinter import ttk
-from typing import List, Optional
+from typing import Dict, List, Optional
 
-from ... import paths, risk, stremio
+from ... import kodi, paths, risk, streaming, stremio
 from ...controller import Event
 from ...formatting import human_bytes
 from ..theme import COLORS
@@ -22,6 +22,14 @@ from ..widgets import (Card, DataTable, ScrollFrame, SectionHeading, ask_confirm
 from . import BasePage
 from .apps_page import AppDetailsDialog
 from .kodi_manager import KodiManagerDialog
+
+KODI_SKIN_COLUMNS = [
+    ("title", "Skin", 200, "w"),
+    ("style", "Style / Best For", 280, "w"),
+    ("repo", "Official Repo", 145, "w"),
+    ("tv_state", "On Fire TV", 105, "w"),
+    ("queued", "Update Queue", 110, "center"),
+]
 
 SIDELOAD_COLUMNS = [
     ("name", "Application", 190, "w"),
@@ -58,6 +66,11 @@ class StremioPage(BasePage):
         self.install = stremio.StremioInstall()
         self.last_backup: Optional[stremio.StremioBackup] = None
         self._busy = False
+        self._queued_kodi_skins: List[str] = []
+        self._queued_app_updates: List[str] = []
+        self._kodi_skins_data: List[Dict[str, object]] = kodi.preview_working_skins("omega")
+        self._kodi_install: Optional[kodi.KodiInstall] = None
+        self._kodi_branch: str = "omega"
 
         self.scroll = ScrollFrame(self)
         self.scroll.pack(fill="both", expand=True)
@@ -135,12 +148,95 @@ class StremioPage(BasePage):
                                      style="Ghost.TButton",
                                      command=self._sl_toggle_pin)
         self.sl_pin_btn.pack(side="left", padx=(theme.px(6), 0))
+        self.sl_add_update_btn = ttk.Button(
+            sl_actions, text="+ ADD UPDATE TO QUEUE", style="TButton",
+            command=self._sl_toggle_app_update_queue,
+        )
+        self.sl_add_update_btn.pack(side="left", padx=(theme.px(6), 0))
         self.sl_kodi_btn = ttk.Button(sl_actions, text="OPEN KODI MANAGER",
                                       style="TButton",
                                       command=self._sl_open_kodi_manager)
         self.sl_kodi_btn.pack(side="right")
 
         self.render_sideloaded()
+
+        # --------------------------- Kodi top working skins & 1-click push to TV
+        kodi_card = Card(
+            body, theme, "KODI TOP WORKING SKINS \u2014 ONE-CLICK QUEUE & PUSH TO TV",
+            "Official mirrors.kodi.tv builds \u2022 Auto backup, deps & kodi.log verify",
+            accent_color=COLORS["green"],
+        )
+        kodi_card.pack(fill="x", padx=pad, pady=(0, theme.px(12)))
+
+        ks_bar = tk.Frame(kodi_card.body, bg=COLORS["surface"])
+        ks_bar.pack(fill="x", pady=(0, theme.px(8)))
+        self.kodi_skin_status_label = tk.Label(
+            ks_bar,
+            text="Showing top working Kodi Omega skins \u2014 connect & press REFRESH WORKING SKINS to check live status.",
+            bg=COLORS["surface"], fg=COLORS["text_dim"], font=theme.small,
+            anchor="w", justify="left", wraplength=theme.px(560),
+        )
+        self.kodi_skin_status_label.pack(side="left", fill="x", expand=True)
+        ttk.Button(ks_bar, text="OPEN FULL KODI MANAGER", style="Ghost.TButton",
+                   command=self._sl_open_kodi_manager).pack(side="right")
+        ttk.Button(ks_bar, text="REFRESH WORKING SKINS", style="Accent.TButton",
+                   command=self.refresh_kodi_skins).pack(side="right", padx=(0, theme.px(8)))
+
+        self.kodi_skins_table = DataTable(
+            kodi_card.body, KODI_SKIN_COLUMNS, theme, height=8,
+            on_double_click=lambda iid: self.toggle_skin_in_queue(iid),
+            on_select=lambda _iid: self._update_kodi_queue_ui(),
+        )
+        self.kodi_skins_table.pack(fill="x")
+
+        ks_row1 = tk.Frame(kodi_card.body, bg=COLORS["surface"])
+        ks_row1.pack(fill="x", pady=(theme.px(8), 0))
+        self.add_skin_update_btn = ttk.Button(
+            ks_row1, text="+ ADD SKIN TO UPDATE", style="Accent.TButton",
+            command=self.toggle_selected_skin_in_queue,
+        )
+        self.add_skin_update_btn.pack(side="left")
+        self.kodi_activate_var = tk.BooleanVar(value=True)
+        tk.Checkbutton(
+            ks_row1, text="Activate last queued skin on TV after push",
+            variable=self.kodi_activate_var,
+            bg=COLORS["surface"], fg=COLORS["text"],
+            activebackground=COLORS["surface"], activeforeground=COLORS["text"],
+            selectcolor=COLORS["surface_hi"], font=theme.small,
+        ).pack(side="left", padx=(theme.px(14), 0))
+        ttk.Button(ks_row1, text="CLEAR QUEUE", style="Ghost.TButton",
+                   command=self.clear_update_queue).pack(side="right")
+
+        ks_row2 = tk.Frame(kodi_card.body, bg=COLORS["surface_alt"])
+        ks_row2.pack(fill="x", pady=(theme.px(8), 0))
+        self.queue_summary_label = tk.Label(
+            ks_row2,
+            text="Update Queue is empty \u2014 click any skin above and press '+ ADD SKIN TO UPDATE' (or double-click).",
+            bg=COLORS["surface_alt"], fg=COLORS["text_dim"], font=theme.small,
+            anchor="w", justify="left", wraplength=theme.px(650),
+            padx=theme.px(10), pady=theme.px(8),
+        )
+        self.queue_summary_label.pack(side="left", fill="x", expand=True)
+        self.push_update_btn = ttk.Button(
+            ks_row2, text="PUSH UPDATE TO TV (0)", style="Success.TButton",
+            command=self.push_update_queue_to_tv,
+        )
+        self.push_update_btn.pack(side="right", padx=theme.px(8), pady=theme.px(6))
+
+        self.push_log = tk.Text(
+            kodi_card.body, height=5, wrap="word",
+            bg=COLORS["surface_alt"], fg=COLORS["text_dim"],
+            relief="flat", font=theme.mono, padx=theme.px(10), pady=theme.px(6),
+            state="disabled",
+        )
+        self.push_log.pack(fill="x", pady=(theme.px(8), 0))
+        self._set_push_log(
+            "One-click workflow: 1) Select a top working Kodi skin above  "
+            "2) Click '+ ADD SKIN TO UPDATE'  3) Click 'PUSH UPDATE TO TV' to "
+            "back up, download, install, pull dependencies, activate & verify in kodi.log."
+        )
+        self._render_kodi_skins()
+        self._update_kodi_queue_ui()
 
         # ---------------------------------------------- Deep Stremio tools
         stremio_hdr = tk.Frame(body, bg=COLORS["bg"])
@@ -443,6 +539,278 @@ class StremioPage(BasePage):
             show_info(self, self.theme, "Not connected", "Connect to the Fire TV Cube first.")
             return
         KodiManagerDialog(self, self.app, None)
+
+    # ---------------------------------------- Kodi skins & 1-click update queue
+    def _set_push_log(self, text: str) -> None:
+        self.push_log.configure(state="normal")
+        self.push_log.delete("1.0", "end")
+        self.push_log.insert("1.0", text)
+        self.push_log.see("end")
+        self.push_log.configure(state="disabled")
+
+    def _append_push_log(self, line: str) -> None:
+        self.push_log.configure(state="normal")
+        self.push_log.insert("end", "\n" + line)
+        self.push_log.see("end")
+        self.push_log.configure(state="disabled")
+
+    def _catalog_entry_for_package(self, pkg_name: str):
+        try:
+            entries, _src = streaming.load_catalog()
+        except Exception:  # noqa: BLE001
+            return None
+        for entry in entries:
+            if entry.package == pkg_name or pkg_name in getattr(entry, "alt_packages", ()):
+                return entry
+        return None
+
+    def _sl_toggle_app_update_queue(self) -> None:
+        pkg_name = self._require_selected_pkg()
+        if not pkg_name:
+            return
+        entry = self._catalog_entry_for_package(pkg_name)
+        if entry is None or entry.resolution == "appstore":
+            show_info(
+                self, self.theme, "No direct APK update source",
+                f"{pkg_name} is managed outside the built-in official APK catalog "
+                "(custom APK or Fire TV Appstore app).",
+                detail="You can still back up its APK, launch, disable, or uninstall it here. "
+                       "To update Kodi skins, use the table directly below.",
+            )
+            return
+        if entry.key in self._queued_app_updates:
+            self._queued_app_updates.remove(entry.key)
+            msg = f"Removed {entry.name} update from queue."
+        else:
+            self._queued_app_updates.append(entry.key)
+            msg = f"Added {entry.name} update to queue — click PUSH UPDATE TO TV when ready."
+        self._say(msg)
+        self.app.set_status(msg)
+        self._update_kodi_queue_ui()
+
+    def _render_kodi_skins(self) -> None:
+        queued_set = set(self._queued_kodi_skins)
+        rows = []
+        for skin in self._kodi_skins_data:
+            addon_id = str(skin.get("addon") or "")
+            is_active = bool(skin.get("active"))
+            is_installed = bool(skin.get("installed"))
+            tv_state = "ACTIVE" if is_active else ("Installed" if is_installed else "Available")
+            in_queue = addon_id in queued_set
+            rows.append({
+                "iid": addon_id,
+                "title": str(skin.get("title") or addon_id),
+                "style": str(skin.get("description") or ""),
+                "repo": str(skin.get("repo_status") or "Official Repo"),
+                "tv_state": tv_state,
+                "queued": "\u2713 QUEUED" if in_queue else "\u2014",
+                "tag": "risk_GREEN" if (in_queue or is_active) else (
+                    "normal" if is_installed else "muted"
+                ),
+            })
+        self.kodi_skins_table.set_rows(rows)
+
+    def _update_kodi_queue_ui(self) -> None:
+        selected = self.kodi_skins_table.selected_id()
+        if selected and selected in self._queued_kodi_skins:
+            self.add_skin_update_btn.configure(text="REMOVE FROM UPDATE")
+        else:
+            self.add_skin_update_btn.configure(text="+ ADD SKIN TO UPDATE")
+
+        parts: List[str] = []
+        for app_key in self._queued_app_updates:
+            parts.append(f"App: {app_key.title()}")
+        for addon_id in self._queued_kodi_skins:
+            parts.append(f"Skin: {kodi.SKIN_TITLES.get(addon_id, addon_id)}")
+        total = len(parts)
+        self.push_update_btn.configure(text=f"PUSH UPDATE TO TV ({total})")
+        if total == 0:
+            self.queue_summary_label.configure(
+                text="Update Queue is empty \u2014 click any skin above and press '+ ADD SKIN TO UPDATE' (or double-click).",
+                fg=COLORS["text_dim"],
+            )
+        else:
+            self.queue_summary_label.configure(
+                text=f"Update Queue ({total}): " + ", ".join(parts) + " \u2014 ready to push to Fire TV.",
+                fg=COLORS["green"],
+            )
+
+    def toggle_skin_in_queue(self, addon_id: str) -> None:
+        sid = (addon_id or "").strip()
+        if not sid:
+            return
+        title = kodi.SKIN_TITLES.get(sid, sid)
+        if sid in self._queued_kodi_skins:
+            self._queued_kodi_skins.remove(sid)
+            msg = f"Removed {title} from update queue."
+        else:
+            self._queued_kodi_skins.append(sid)
+            msg = f"Added {title} to update queue — click PUSH UPDATE TO TV to push."
+        self._render_kodi_skins()
+        self._update_kodi_queue_ui()
+        self._say(msg)
+        self.app.set_status(msg)
+
+    def toggle_selected_skin_in_queue(self) -> None:
+        sid = self.kodi_skins_table.selected_id()
+        if not sid:
+            show_info(self, self.theme, "Select a Kodi skin",
+                      "Click a working Kodi skin in the table first, then press '+ ADD SKIN TO UPDATE'.")
+            return
+        self.toggle_skin_in_queue(sid)
+
+    def clear_update_queue(self) -> None:
+        self._queued_kodi_skins.clear()
+        self._queued_app_updates.clear()
+        self._render_kodi_skins()
+        self._update_kodi_queue_ui()
+        self._say("Update queue cleared.")
+
+    def refresh_kodi_skins(self) -> None:
+        self.kodi_skin_status_label.configure(
+            text="Checking official Kodi mirror for top working skins\u2026"
+        )
+        assistant = getattr(self.app, "assistant", None)
+        fetch_fn = getattr(assistant, "fetch", kodi.http_text)
+
+        def done(payload) -> None:
+            install, branch, rows = payload
+            self._kodi_install = install
+            self._kodi_branch = branch
+            self._kodi_skins_data = rows
+            if install.installed:
+                status = f"Kodi {install.version_name} ({branch}) \u2022 {len(rows)} official working skin(s)"
+            else:
+                status = f"Kodi '{branch}' curated list ({len(rows)} working skins) \u2022 connect Fire TV for live TV status"
+            self.kodi_skin_status_label.configure(text=status)
+            self._render_kodi_skins()
+            self._update_kodi_queue_ui()
+
+        async_call(
+            self,
+            lambda: kodi.list_working_skins(self.controller.adb, fetch=fetch_fn),
+            on_success=done,
+            on_error=lambda exc: show_error(self, self.theme, "Kodi skins refresh failed", str(exc)),
+            dispatcher=self.app.dispatcher,
+        )
+
+    def push_update_queue_to_tv(self) -> None:
+        total = len(self._queued_kodi_skins) + len(self._queued_app_updates)
+        if total == 0:
+            show_info(self, self.theme, "Update queue is empty",
+                      "Add one or more Kodi skins (or a sideloaded app update) to the queue first.")
+            return
+        if not self.connected():
+            show_info(self, self.theme, "Not connected",
+                      "Connect to your Fire TV Cube before pushing updates.")
+            return
+
+        queued_skins = list(self._queued_kodi_skins)
+        queued_apps = list(self._queued_app_updates)
+        activate_id = (
+            queued_skins[-1]
+            if (queued_skins and self.kodi_activate_var.get())
+            else ""
+        )
+        assistant = getattr(self.app, "assistant", None)
+        fetch_fn = getattr(assistant, "fetch", kodi.http_text)
+
+        self._set_push_log(
+            f"Starting 1-click push to TV ({len(queued_apps)} app update(s), "
+            f"{len(queued_skins)} Kodi skin(s))\u2026"
+        )
+
+        def emit_line(text: str) -> None:
+            self.app.dispatcher.post(lambda t=text: self._append_push_log(t))
+
+        def work():
+            app_results: List[str] = []
+            app_errors: List[str] = []
+            if queued_apps:
+                entries, _src = streaming.load_catalog()
+                by_key = {e.key: e for e in entries}
+                snapshot = self.controller.snapshot
+                abis = []
+                if snapshot is not None:
+                    if snapshot.cpu_abilist:
+                        abis = [a.strip() for a in snapshot.cpu_abilist.split(",") if a.strip()]
+                    elif snapshot.cpu_abi:
+                        abis = [snapshot.cpu_abi]
+                for key in queued_apps:
+                    entry = by_key.get(key)
+                    if entry is None:
+                        app_errors.append(f"{key}: not found in catalog")
+                        continue
+                    emit_line(f"Resolving latest official {entry.name}\u2026")
+                    res = streaming.resolve_latest(entry, abis)
+                    if not res.ok or not res.url:
+                        err = res.note or "no downloadable official APK found"
+                        app_errors.append(f"{entry.name}: {err}")
+                        emit_line(f"ERROR {entry.name}: {err}")
+                        continue
+                    target = paths.DOWNLOAD_DIR / (res.filename or f"{entry.key}-latest.apk")
+                    if not (target.exists() and target.stat().st_size > 50_000):
+                        emit_line(f"Downloading {target.name}\u2026")
+                        ok, dl_err = streaming.download_file(res.url, target)
+                        if not ok:
+                            app_errors.append(f"{entry.name}: {dl_err}")
+                            emit_line(f"ERROR downloading {entry.name}: {dl_err}")
+                            continue
+                    emit_line(f"Installing {entry.name} to Fire TV\u2026")
+                    inst = self.controller.install_apk(target, reinstall=True)
+                    if inst.verified:
+                        app_results.append(f"{entry.name} {res.version}".strip())
+                        emit_line(f"Verified {entry.name} installed.")
+                    else:
+                        app_errors.append(f"{entry.name}: {inst.detail}")
+                        emit_line(f"ERROR installing {entry.name}: {inst.detail}")
+
+            skin_report = None
+            if queued_skins:
+                skin_report = kodi.push_skin_update_queue(
+                    self.controller.adb,
+                    queued_skins,
+                    activate_skin_id=activate_id,
+                    kodi_version=(self._kodi_install.version_name if (self._kodi_install and self._kodi_install.installed) else ""),
+                    branch=(self._kodi_branch if (self._kodi_install and self._kodi_install.installed) else ""),
+                    download_dir=paths.DOWNLOAD_DIR,
+                    backup_dir=paths.BACKUP_DIR,
+                    fetch=fetch_fn,
+                    progress=emit_line,
+                )
+            return app_results, app_errors, skin_report
+
+        def done(payload) -> None:
+            app_results, app_errors, skin_report = payload
+            summary_parts: List[str] = []
+            if app_results:
+                summary_parts.append("Apps updated: " + ", ".join(app_results))
+                self._queued_app_updates = [
+                    k for k in self._queued_app_updates
+                    if not any(k in r.lower() for r in app_results)
+                ]
+            if skin_report is not None:
+                summary_parts.append(skin_report.summary())
+                installed_ids = {aid for aid, _v in skin_report.installed}
+                self._queued_kodi_skins = [
+                    sid for sid in self._queued_kodi_skins if sid not in installed_ids
+                ]
+            all_errors = list(app_errors) + (list(skin_report.errors) if skin_report else [])
+            if all_errors:
+                summary_parts.append("Errors: " + "; ".join(all_errors))
+            summary = " | ".join(summary_parts) or "Push finished."
+            self._append_push_log("\nDONE: " + summary)
+            self._render_kodi_skins()
+            self._update_kodi_queue_ui()
+            self.app.set_status(summary)
+            if not all_errors:
+                show_info(self, self.theme, "Update pushed to Fire TV", summary)
+                self.refresh_kodi_skins()
+                self.app.ui_refresh_inventory(silent=True)
+            else:
+                show_error(self, self.theme, "Push finished with issues", summary)
+
+        self.app._run(work, done, busy_text="Pushing update queue to Fire TV Cube\u2026")
 
     # ---------------------------------------------------------------- helpers
     def _say(self, text: str) -> None:

@@ -12,13 +12,32 @@ inspect, manage, organise and safely clean it up — without typing ADB commands
 **Designer:** Kenneth Smith  
 **GitHub Handle:** [MeatHead427](https://github.com/MeatHead427)  
 **Support / Donate:** [Ko-fi (meathead427)](https://ko-fi.com/meathead427)  
-**Version:** 1.7.1 (Manage Sideloaded Apps, TV Optimizer, XAPK Bundles & Modern UI)  
+**Version:** 1.7.2 (Top Working Kodi Skins, 1-Click Update Queue & Push to TV)  
 **License:** [MIT](LICENSE) — open source and free to fork, modify, and contribute  
 **Built for:** Windows 10 / 11 · Python 3.10+ (stdlib only) · ADB (Android SDK Platform Tools)
 
 ---
 
-## 0.0 What is new in 1.7.1 — Manage Sideloaded Apps
+## 0.0 What is new in 1.7.2 — Top Working Kodi Skins, 1-Click Update Queue & Push to TV
+
+Upgrades **Manage Sideloaded** and **Kodi Manager** so you can pick from the full list of
+working official Kodi skins (14+ official `mirrors.kodi.tv` skins including **Arctic:
+Zephyr - Reloaded**, **Aeon Nox: Silvo**, **fTV**, **Copacetic**, **Amber**, **Aeon
+Tajo**, **Mimic-LR**, **Xperience1080**, **Confluence**, **Bello 10**, **Quartz**,
+**Metropolis**, **Unity**, and **Transparency!**), add them to the update queue with one
+click, and push everything to the Fire TV Cube with one **`PUSH UPDATE TO TV`** click:
+
+* **1-Click Queue:** Double-click any skin or click **`+ ADD SKIN TO UPDATE`** (also
+  works for sideloaded catalog app updates like Kodi, Stremio, SmartTube, VLC, NOVA,
+  and Jellyfin).
+* **1-Click Push to TV:** Automatically backs up `guisettings.xml`, downloads official
+  skin zips, installs & verifies each skin, pulls missing official dependencies, activates
+  the last queued skin, and verifies `skin loaded` in `kodi.log` (rolling back on failure).
+* **Live Progress Log:** Inline log shows every download, push, dependency, and verify step.
+
+---
+
+## 0.0a What was new in 1.7.1 — Manage Sideloaded Apps
 
 Upgrades **Manage Stremio** under **Apps & Streaming** to **Manage Sideloaded** (with live
 app count once the Fire TV Cube is scanned):

@@ -40,6 +40,7 @@ class KodiManagerDialog(Dialog):
         self.addons: List[Dict[str, Any]] = []
         self.active_skin = ""
         self.last_backup: Optional[Path] = None
+        self.queued_skins: List[str] = []
         self._busy = False
 
         top = tk.Frame(self.body, bg=COLORS["bg"])
@@ -75,6 +76,23 @@ class KodiManagerDialog(Dialog):
     def _build_skins_tab(self) -> None:
         frame = tk.Frame(self.notebook, bg=COLORS["bg"])
         self.notebook.add(frame, text="  SKINS  ")
+        qbar = tk.Frame(frame, bg=COLORS["surface_alt"])
+        qbar.pack(fill="x", pady=(0, self.theme.px(6)))
+        self.queue_label = tk.Label(
+            qbar,
+            text="Queue: 0 skin(s) \u2014 click '+ ADD TO UPDATE' on any working skin below",
+            bg=COLORS["surface_alt"], fg=COLORS["text_dim"], font=self.theme.small,
+            anchor="w", padx=self.theme.px(8), pady=self.theme.px(6),
+        )
+        self.queue_label.pack(side="left", fill="x", expand=True)
+        ttk.Button(qbar, text="CLEAR QUEUE", style="Ghost.TButton",
+                   command=self.clear_skin_queue).pack(
+            side="right", padx=(self.theme.px(6), self.theme.px(8)), pady=self.theme.px(4))
+        self.push_queue_btn = ttk.Button(
+            qbar, text="PUSH QUEUED SKINS TO TV (0)", style="Success.TButton",
+            command=self.push_queued_skins,
+        )
+        self.push_queue_btn.pack(side="right", pady=self.theme.px(4))
         self.skin_scroller = ScrollFrame(frame, bg=COLORS["bg"])
         self.skin_scroller.pack(fill="both", expand=True)
         self.skin_list = self.skin_scroller.body
@@ -165,6 +183,7 @@ class KodiManagerDialog(Dialog):
                                                          install.version_name)
                 skins.append({"addon": addon_id,
                               "title": kodi.SKIN_TITLES.get(addon_id, addon_id),
+                              "description": kodi.SKIN_DESCRIPTIONS.get(addon_id, ""),
                               "version": manifest.version,
                               "installed": addon_id in installed,
                               "active": addon_id == active,
@@ -219,8 +238,11 @@ class KodiManagerDialog(Dialog):
                 COLORS["yellow"] if skin["installed"] else COLORS["text_muted"])
             tk.Label(head, text=state, bg=COLORS["surface"], fg=colour,
                      font=self.theme.font(9, "bold")).pack(side="right")
-            tk.Label(row, text=f"{skin['version'] or 'unknown version'} \u00b7 "
-                               f"{skin['source']} \u00b7 {skin['reason']}",
+            desc = skin.get("description") or kodi.SKIN_DESCRIPTIONS.get(skin["addon"], "")
+            detail_line = f"{skin['version'] or 'unknown version'} \u00b7 {skin['source']} \u00b7 {skin['reason']}"
+            if desc:
+                detail_line = f"{desc}\n{detail_line}"
+            tk.Label(row, text=detail_line,
                      bg=COLORS["surface"], fg=COLORS["text_dim"],
                      font=self.theme.small, anchor="w", justify="left",
                      wraplength=self.theme.px(880)).pack(fill="x",
@@ -228,6 +250,13 @@ class KodiManagerDialog(Dialog):
             controls = tk.Frame(row, bg=COLORS["surface"])
             controls.pack(fill="x", padx=self.theme.px(8),
                           pady=(self.theme.px(4), self.theme.px(6)))
+            in_queue = skin["addon"] in self.queued_skins
+            ttk.Button(
+                controls,
+                text="\u2713 QUEUED" if in_queue else "+ ADD TO UPDATE",
+                style="Success.TButton" if in_queue else "Accent.TButton",
+                command=lambda s=skin: self.toggle_skin_queue(s["addon"]),
+            ).pack(side="left", padx=(0, self.theme.px(6)))
             install_button = ttk.Button(controls, text="INSTALL SKIN",
                                         style="Ghost.TButton",
                                         command=lambda s=skin: self.on_install_skin(s))
@@ -254,6 +283,71 @@ class KodiManagerDialog(Dialog):
                                    f"Active: {s['active']}\n\nActivation is verified "
                                    "from Kodi's own log."))).pack(
                 side="left", padx=(self.theme.px(6), 0))
+        self._update_queue_label()
+
+    def _update_queue_label(self) -> None:
+        if not hasattr(self, "queue_label"):
+            return
+        n = len(self.queued_skins)
+        self.push_queue_btn.configure(text=f"PUSH QUEUED SKINS TO TV ({n})")
+        if n == 0:
+            self.queue_label.configure(
+                text="Queue: 0 skin(s) \u2014 click '+ ADD TO UPDATE' on any working skin below",
+                fg=COLORS["text_dim"],
+            )
+        else:
+            names = ", ".join(kodi.SKIN_TITLES.get(sid, sid) for sid in self.queued_skins)
+            self.queue_label.configure(
+                text=f"Queue ({n}): {names}",
+                fg=COLORS["green"],
+            )
+
+    def toggle_skin_queue(self, addon_id: str) -> None:
+        if addon_id in self.queued_skins:
+            self.queued_skins.remove(addon_id)
+        else:
+            self.queued_skins.append(addon_id)
+        self.render_skins()
+
+    def clear_skin_queue(self) -> None:
+        self.queued_skins.clear()
+        self.render_skins()
+
+    def push_queued_skins(self) -> None:
+        if not self.queued_skins:
+            show_info(self, self.theme, "Queue is empty",
+                      "Click '+ ADD TO UPDATE' on at least one working skin first.")
+            return
+        skins_to_push = list(self.queued_skins)
+        activate_id = skins_to_push[-1]
+
+        def work():
+            return kodi.push_skin_update_queue(
+                self.adb,
+                skins_to_push,
+                activate_skin_id=activate_id,
+                kodi_version=(self.install.version_name if self.install and self.install.installed else ""),
+                branch=(kodi.branch_for(self.install.version_name) if self.install and self.install.installed else ""),
+                download_dir=paths.DOWNLOAD_DIR,
+                backup_dir=paths.BACKUP_DIR,
+                fetch=self._fetch(),
+                progress=lambda msg: self.app.dispatcher.post(lambda m=msg: self._say(m)),
+            )
+
+        def done(report: kodi.SkinPushReport) -> None:
+            self._busy = False
+            installed_ids = {aid for aid, _v in report.installed}
+            self.queued_skins = [s for s in self.queued_skins if s not in installed_ids]
+            self._update_queue_label()
+            if report.ok:
+                show_info(self, self.theme, "Skins pushed to TV", report.summary(),
+                          detail="\n".join(report.log_lines))
+            else:
+                show_error(self, self.theme, "Skin push finished with issues",
+                           report.summary(), detail="\n".join(report.log_lines))
+            self.refresh()
+
+        self._run(work, done)
 
     def render_addons(self) -> None:
         for child in self.addon_list.winfo_children():

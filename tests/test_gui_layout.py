@@ -180,9 +180,24 @@ def test_manage_stremio_page_is_in_the_navigation(window):
     assert "stremio" in window._nav
     assert "Manage Sideloaded" in window._nav["stremio"]["text"].cget("text")
     assert page.sideloaded_table.winfo_ismapped() == 1
+    assert page.kodi_skins_table.winfo_ismapped() == 1
+    assert page.add_skin_update_btn.winfo_ismapped() == 1
+    assert page.push_update_btn.winfo_ismapped() == 1
+    assert page.push_log.winfo_ismapped() == 1
+    assert len(page.kodi_skins_table.tree.get_children()) >= 14
+
+    # One-click queue toggle updates button count & row badge.
+    page.toggle_skin_in_queue("skin.arctic.zephyr.mod")
+    pump(window, 2)
+    assert "PUSH UPDATE TO TV (1)" == page.push_update_btn.cget("text")
+    assert "QUEUED" in page.kodi_skins_table.row("skin.arctic.zephyr.mod")["queued"]
+    page.toggle_skin_in_queue("skin.arctic.zephyr.mod")
+    pump(window, 2)
+    assert "PUSH UPDATE TO TV (0)" == page.push_update_btn.cget("text")
 
     # Attaching a scanned device populates the sideloaded apps table and nav count.
     attach_fake_device(window)
+    window.dispatcher._drain()
     pump(window, 3)
     assert "Manage Sideloaded (1)" == window._nav["stremio"]["text"].cget("text")
     assert len(page.sideloaded_table.tree.get_children()) == 1

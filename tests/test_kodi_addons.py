@@ -550,3 +550,121 @@ def test_an_addon_package_is_installed_without_touching_settings(tmp_path):
             / "addon.py").is_file()
     assert (device / ".kodi" / "userdata" / "guisettings.xml").read_text(
         encoding="utf-8") == GUISETTINGS_XML
+
+
+def test_expanded_skin_catalog_and_preview():
+    assert "skin.arctic.zephyr.mod" in kodi.SKIN_PREFERENCE
+    assert "skin.aeon.nox.silvo" in kodi.SKIN_PREFERENCE
+    assert "skin.ftv" in kodi.SKIN_PREFERENCE
+    assert "skin.copacetic" in kodi.SKIN_PREFERENCE
+    assert "skin.amber" in kodi.SKIN_PREFERENCE
+    assert len(kodi.SKIN_PREFERENCE) >= 14
+    for sid in kodi.SKIN_PREFERENCE:
+        assert sid in kodi.SKIN_TITLES
+        assert sid in kodi.SKIN_DESCRIPTIONS
+    preview = kodi.preview_working_skins("omega")
+    assert len(preview) >= 14
+    assert all(row["branch"] == "omega" for row in preview)
+
+
+def test_list_working_skins_online_and_offline(tmp_path):
+    device = _device(tmp_path)
+
+    class KodiInstalledAdb(FakeAdb):
+        def shell(self, command: str, timeout: float = 30):
+            if command.startswith("pm list packages org.xbmc.kodi"):
+                return type("R", (), {"ok": True, "stdout": "package:org.xbmc.kodi\n",
+                                      "stderr": "", "returncode": 0,
+                                      "summary": lambda self, n=200: self.stdout[:n]})()
+            if command.startswith("dumpsys package org.xbmc.kodi"):
+                return type("R", (), {"ok": True, "stdout": "versionName=21.3\nversionCode=21030000\n",
+                                      "stderr": "", "returncode": 0,
+                                      "summary": lambda self, n=200: self.stdout[:n]})()
+            return super().shell(command, timeout=timeout)
+
+    client = KodiInstalledAdb(device)
+    client.addons = "skin.xenon\n"
+
+    def fake_fetch(url):
+        if url.endswith("/addons/omega/"):
+            return (
+                '<a href="skin.arctic.zephyr.mod/">x</a>'
+                '<a href="skin.ftv/">x</a>'
+                '<a href="skin.amber/">x</a>'
+            )
+        return ""
+
+    install, branch, rows = kodi.list_working_skins(client, fetch=fake_fetch)
+    assert install.installed is True
+    assert branch == "omega"
+    ids = {r["addon"] for r in rows}
+    assert {"skin.arctic.zephyr.mod", "skin.ftv", "skin.amber", "skin.xenon"} <= ids
+
+    def offline_fetch(_url):
+        raise OSError("network down")
+
+    _inst2, _br2, offline_rows = kodi.list_working_skins(client, fetch=offline_fetch)
+    assert len(offline_rows) >= 14
+    assert any("offline" in r["repo_status"].lower() for r in offline_rows)
+
+
+def test_push_skin_update_queue_end_to_end(tmp_path, monkeypatch):
+    device = _device(tmp_path)
+    # Real Kodi guisettings.xml is well over 200 bytes (write_guisettings checks >= 200).
+    (device / ".kodi" / "userdata" / "guisettings.xml").write_text(
+        GUISETTINGS_XML.replace("</settings>", (" " * 260) + "</settings>"),
+        encoding="utf-8",
+    )
+    class AppendingLogAdb(FakeAdb):
+        def _advance_log(self) -> None:
+            log = self.device / ".kodi" / "temp" / "kodi.log"
+            log.parent.mkdir(parents=True, exist_ok=True)
+            skin = "skin.arctic.zephyr.mod" if (
+                self.device / ".kodi" / "addons" / "skin.arctic.zephyr.mod").exists() \
+                else "skin.xenon"
+            entry = (
+                "2026-12-13 12:00:00.000 T:1    info <general>: Starting Kodi (21.3)\n"
+                "2026-12-13 12:00:02.000 T:1    info <general>:   load skin from: "
+                "/storage/emulated/0/Android/data/org.xbmc.kodi/files/.kodi/addons/"
+                f"{skin}/ (version: 3.0.3)\n"
+                "2026-12-13 12:00:02.900 T:1    info <general>:   skin loaded...\n"
+            )
+            with open(log, "a", encoding="utf-8") as handle:
+                handle.write(entry)
+
+    client = AppendingLogAdb(device)
+    monkeypatch.setattr(kodi.time, "sleep", lambda _s: None)
+    dl_dir = tmp_path / "dl"
+    bk_dir = tmp_path / "bk"
+
+    def fake_fetch(url):
+        if "skin.arctic.zephyr.mod" in url:
+            return '<a href="skin.arctic.zephyr.mod-3.0.3.zip">zip</a>'
+        return ""
+
+    def fake_download(url, target: Path):
+        with zipfile.ZipFile(target, "w") as zf:
+            zf.writestr("skin.arctic.zephyr.mod/addon.xml", SKIN_XML)
+            zf.writestr("skin.arctic.zephyr.mod/1080i/Home.xml", "<window/>")
+        return True, ""
+
+    notes = []
+    report = kodi.push_skin_update_queue(
+        client,
+        ["skin.arctic.zephyr.mod"],
+        activate_skin_id="skin.arctic.zephyr.mod",
+        kodi_version="21.3",
+        branch="omega",
+        download_dir=dl_dir,
+        backup_dir=bk_dir,
+        fetch=fake_fetch,
+        download=fake_download,
+        progress=notes.append,
+        register_timeout=1,
+    )
+    assert report.ok is True, report.summary() + " | " + " | ".join(report.log_lines)
+    assert report.installed == [("skin.arctic.zephyr.mod", "3.0.3")]
+    assert report.backup_path is not None and report.backup_path.exists()
+    assert report.activated_skin == "skin.arctic.zephyr.mod"
+    assert report.activation_verified is True
+    assert any("Activated and verified" in n for n in notes)
