@@ -9,7 +9,7 @@
 A Windows desktop application that connects to your own Amazon Fire TV Cube and lets you
 inspect, manage, organise and safely clean it up — without typing ADB commands.
 
-**Designer:** Kenneth Smith  
+**Project Developer:** Kenneth S. ([MeatHead427](https://github.com/MeatHead427))  
 **GitHub Handle:** [MeatHead427](https://github.com/MeatHead427)  
 **Support / Donate:** [Ko-fi (meathead427)](https://ko-fi.com/meathead427)  
 **Version:** 1.7.2 (Top Working Kodi Skins, 1-Click Update Queue & Push to TV)  
@@ -588,5 +588,5 @@ Design rules enforced in code:
 * **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, test
   guidelines, and safety rules, and [SECURITY.md](SECURITY.md) for our privacy/security model.
 * **Support the Project:** If Fire TV Cube Manager saved you time, tips are welcome on [Ko-fi](https://ko-fi.com/meathead427).
-* **Designer & Maintainer:** Kenneth Smith ([MeatHead427](https://github.com/MeatHead427))
+* **Project Developer & Maintainer:** Kenneth S. ([MeatHead427](https://github.com/MeatHead427))
   — built with Python, Tkinter/ttk, and the Android SDK Platform Tools for Windows.
