@@ -457,3 +457,110 @@ def test_cleanup_preview_state_passes_string_detail(tmp_path, monkeypatch):
     finally:
         win.destroy()
         store.close()
+
+
+def test_update_and_sideload_controls_apply_and_revert():
+    class StatefulAdb:
+        def __init__(self):
+            self.settings = {
+                ("global", "ota_disable_automatic_update"): "0",
+                ("secure", "dyno_auto_app_offload_threshold"): "838860800",
+                ("secure", "install_non_market_apps"): "1",
+                ("global", "package_verifier_enable"): "1",
+                ("global", "verifier_verify_adb_installs"): "null",
+            }
+            self.installed = {
+                "com.amazon.device.software.ota",
+                "com.amazon.tv.forcedotaupdater.v2",
+                "com.esaba.downloader",
+                "org.xbmc.kodi",
+            }
+            self.appops = {}
+
+        def shell(self, cmd, timeout=15):
+            parts = cmd.split()
+            if parts[:2] == ["pm", "path"]:
+                pkg = parts[2]
+                out = f"package:/system/app/{pkg}.apk\n" if pkg in self.installed else ""
+                return AdbResult(["adb", "shell", cmd], 0, out, "")
+            if parts[:2] == ["settings", "put"]:
+                ns, key, val = parts[2], parts[3], parts[4]
+                self.settings[(ns, key)] = val
+                return AdbResult(["adb", "shell", cmd], 0, "", "")
+            if parts[:2] == ["settings", "get"]:
+                ns, key = parts[2], parts[3]
+                return AdbResult(["adb", "shell", cmd], 0, self.settings.get((ns, key), "null") + "\n", "")
+            if parts[:2] == ["appops", "set"]:
+                pkg, op, mode = parts[2], parts[3], parts[4]
+                self.appops[(pkg, op)] = mode
+                return AdbResult(["adb", "shell", cmd], 0, "", "")
+            if parts[:2] == ["appops", "get"]:
+                pkg, op = parts[2], parts[3]
+                mode = self.appops.get((pkg, op), "default")
+                return AdbResult(["adb", "shell", cmd], 0, f"{op}: {mode}\n", "")
+            return AdbResult(["adb", "shell", cmd], 0, "", "")
+
+    adb = StatefulAdb()
+    upd_res = cleaner.apply_update_controls(adb, disable_auto_updates=True)
+    sl_res = cleaner.apply_sideload_controls(adb, allow_unrestricted=True)
+    assert upd_res and all(r.verified for r in upd_res)
+    assert sl_res and all(r.verified for r in sl_res)
+
+    state = cleaner.read_update_sideload_state(adb)
+    assert state.auto_updates_restricted is True
+    assert state.sideload_unrestricted is True
+    assert state.ota_bg_restricted["com.amazon.device.software.ota"] is True
+    assert state.installer_permissions["org.xbmc.kodi"] == "allow"
+    assert "Restricted" in state.summary()
+    assert "Unrestricted" in state.summary()
+
+    # Revert both toggles cleanly back to defaults
+    rev_upd = cleaner.apply_update_controls(adb, disable_auto_updates=False)
+    rev_sl = cleaner.apply_sideload_controls(adb, allow_unrestricted=False)
+    assert all(r.verified for r in rev_upd)
+    assert all(r.verified for r in rev_sl)
+    reverted = cleaner.read_update_sideload_state(adb)
+    assert reverted.auto_updates_restricted is False
+    assert reverted.sideload_unrestricted is False
+    assert reverted.auto_offload_threshold == cleaner.DEFAULT_AUTO_OFFLOAD_THRESHOLD
+    assert reverted.installer_permissions["org.xbmc.kodi"] == "default"
+
+
+def test_connected_fire_tv_serials_excludes_non_amazon_devices(tmp_path, monkeypatch):
+    from app import adbutil
+
+    settings = Settings(tmp_path / "settings.json")
+    store = HistoryStore(tmp_path / "history.db")
+    try:
+        ctrl = Controller(settings, store)
+        ctrl.adb.adb_path = "adb"
+        monkeypatch.setattr(
+            ctrl.adb, "devices",
+            lambda: [
+                ("T30W2507500581", "device"),
+                ("192.168.4.41:5555", "device"),
+                ("192.168.4.29:5555", "device"),
+                ("192.168.4.99:5555", "unauthorized"),
+            ],
+        )
+
+        class FakeProbe:
+            def __init__(self, _adb_path):
+                self.serial = ""
+
+            def getprop(self, prop):
+                table = {
+                    "T30W2507500581": {"ro.product.manufacturer": "Generic", "ro.product.model": "T30W"},
+                    "192.168.4.41:5555": {"ro.product.manufacturer": "Amazon", "ro.product.model": "AFTR"},
+                    "192.168.4.29:5555": {"ro.product.manufacturer": "Amazon", "ro.product.model": "AFTKRT"},
+                }
+                return table.get(self.serial, {}).get(prop, "")
+
+        monkeypatch.setattr(adbutil, "AdbClient", FakeProbe)
+        found = ctrl.connected_fire_tv_serials()
+        assert found == [
+            ("192.168.4.41:5555", "AFTR (192.168.4.41:5555)"),
+            ("192.168.4.29:5555", "AFTKRT (192.168.4.29:5555)"),
+        ]
+    finally:
+        store.close()

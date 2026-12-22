@@ -153,6 +153,67 @@ class CleanupPage(BasePage):
             anchor="w")
         self.tweaks_status.pack(side="left", padx=(theme.px(12), 0))
 
+        # ------------------------ Auto-Updates & Sideload Protection (reversible)
+        prot_card = Card(
+            body, theme, "Auto-Updates & Sideload Protection (Reversible)",
+            "Safe settings/appops controls \u2022 Works on Fire OS 7 & 8 without root",
+            accent_color=COLORS["yellow"],
+        )
+        prot_card.pack(fill="x", padx=pad, pady=(0, theme.px(12)))
+
+        self.disable_updates_var = tk.BooleanVar(value=True)
+        self.chk_disable_updates = tk.Checkbutton(
+            prot_card.body,
+            text="Disable Auto-Updates (restrict OTA background services, AOSP OTA flag & disable Auto-Offload)",
+            variable=self.disable_updates_var,
+            bg=COLORS["surface"], fg=COLORS["text"],
+            activebackground=COLORS["surface"], activeforeground=COLORS["text"],
+            selectcolor=COLORS["surface_hi"], font=theme.base, anchor="w",
+        )
+        self.chk_disable_updates.pack(fill="x", anchor="w")
+
+        self.allow_sideload_var = tk.BooleanVar(value=True)
+        self.chk_allow_sideload = tk.Checkbutton(
+            prot_card.body,
+            text="Unblock Sideloaded Apps (Unknown Sources ON, Package Verifier OFF, grant installer permissions)",
+            variable=self.allow_sideload_var,
+            bg=COLORS["surface"], fg=COLORS["text"],
+            activebackground=COLORS["surface"], activeforeground=COLORS["text"],
+            selectcolor=COLORS["surface_hi"], font=theme.base, anchor="w",
+        )
+        self.chk_allow_sideload.pack(fill="x", anchor="w", pady=(theme.px(4), 0))
+
+        prot_btns = tk.Frame(prot_card.body, bg=COLORS["surface"])
+        prot_btns.pack(fill="x", pady=(theme.px(10), 0))
+        self.btn_read_protections = ttk.Button(
+            prot_btns, text="READ STATUS", style="TButton",
+            command=self.read_protections,
+        )
+        self.btn_read_protections.pack(side="left")
+        self.btn_apply_protections = ttk.Button(
+            prot_btns, text="APPLY TO THIS FIRE TV", style="Accent.TButton",
+            command=self.apply_protections_current,
+        )
+        self.btn_apply_protections.pack(side="left", padx=(theme.px(8), 0))
+        self.btn_apply_all_devices = ttk.Button(
+            prot_btns, text="APPLY TO ALL CONNECTED FIRE TVs", style="Success.TButton",
+            command=self.apply_protections_all,
+        )
+        self.btn_apply_all_devices.pack(side="left", padx=(theme.px(8), 0))
+        self.btn_ota_dns_guide = ttk.Button(
+            prot_btns, text="ROUTER / DNS OTA BLOCKLIST", style="Ghost.TButton",
+            command=self.show_ota_dns_blocklist,
+        )
+        self.btn_ota_dns_guide.pack(side="right")
+
+        self.protections_status = tk.Label(
+            prot_card.body,
+            text="Connect and click READ STATUS to inspect auto-update and sideload settings.",
+            bg=COLORS["surface"], fg=COLORS["text_muted"], font=theme.small,
+            anchor="w", justify="left", wraplength=theme.px(980),
+        )
+        self.protections_status.pack(fill="x", pady=(theme.px(8), 0))
+
         # ------------------------------------------ Reversible manual pickers
         actions = Card(body, theme, "Manual reversible cleanup tools")
         actions.pack(fill="x", padx=pad, pady=(0, theme.px(12)))
@@ -518,6 +579,178 @@ class CleanupPage(BasePage):
                       f"{ok} of {len(results)} default setting(s) verified.")
 
         self.app._run(work, done, busy_text="Restoring Fire TV defaults\u2026")
+
+    # ------------------------ Auto-Updates & Sideload Protection (reversible)
+    def read_protections(self) -> None:
+        if not self.connected():
+            show_info(self, self.theme, "Not connected",
+                      "Connect to a Fire TV Cube or Fire TV Stick first.")
+            return
+        self.protections_status.configure(text="Reading auto-update & sideload settings\u2026")
+
+        def done(state: cleaner.UpdateSideloadState) -> None:
+            self.disable_updates_var.set(state.auto_updates_restricted)
+            self.allow_sideload_var.set(state.sideload_unrestricted)
+            self.protections_status.configure(
+                text=state.summary(),
+                fg=COLORS["green"] if (state.auto_updates_restricted and state.sideload_unrestricted)
+                else COLORS["text_dim"],
+            )
+
+        self.app._run(
+            lambda: self.controller.read_update_sideload_state(),
+            done,
+            busy_text="Reading auto-update & sideload protection status\u2026",
+        )
+
+    def _protection_summary_lines(self, disable_upd: bool, allow_sl: bool, targets: List[str]) -> List[str]:
+        upd_text = (
+            "RESTRICT (AOSP OTA flag ON, Auto-Offload OFF, OTA background ops -> ignore)"
+            if disable_upd
+            else "RESTORE DEFAULTS (AOSP OTA flag OFF, Auto-Offload 838MB, OTA background ops -> allow)"
+        )
+        sl_text = (
+            "UNBLOCK (Unknown Sources ON, Package/ADB Verifiers OFF, installer perms -> allow)"
+            if allow_sl
+            else "RESTORE DEFAULTS (Unknown Sources OFF, Package/ADB Verifiers ON, installer perms -> default)"
+        )
+        lines = [
+            f"Target device(s): {', '.join(targets)}",
+            "",
+            f"Auto-Updates:  {upd_text}",
+            f"Sideloading:   {sl_text}",
+            "",
+            "Everything here is 100% reversible via settings/appops and never disables "
+            "protected Fire OS system packages.",
+        ]
+        return lines
+
+    def apply_protections_current(self) -> None:
+        if not self.connected():
+            show_info(self, self.theme, "Not connected",
+                      "Connect to a Fire TV Cube or Fire TV Stick first.")
+            return
+        disable_upd = bool(self.disable_updates_var.get())
+        allow_sl = bool(self.allow_sideload_var.get())
+        target = self.controller.adb.serial or "current device"
+        if not ask_confirm(
+            self, self.theme, "Apply Auto-Update & Sideload Controls",
+            f"Apply these reversible settings to {target}?",
+            self._protection_summary_lines(disable_upd, allow_sl, [target]),
+            confirm_text="Apply settings", danger=False,
+        ):
+            return
+
+        def work():
+            results = self.controller.apply_update_sideload_controls(disable_upd, allow_sl)
+            state = self.controller.read_update_sideload_state()
+            return results, state
+
+        def done(payload) -> None:
+            results, state = payload
+            ok = sum(1 for r in results if r.verified)
+            failed = [r for r in results if not r.verified]
+            self.protections_status.configure(
+                text=state.summary(),
+                fg=COLORS["green"] if not failed else COLORS["yellow"],
+            )
+            detail_lines = [f"{'OK' if r.verified else 'REFUSED'}  {r.setting} -> {r.observed or r.output}"
+                            for r in results]
+            if failed:
+                detail_lines.append("")
+                detail_lines.append(
+                    "Note: Fire OS 7.6+/8.1+ can restrict certain commands. For full OTA "
+                    "blocking, also click 'ROUTER / DNS OTA BLOCKLIST'."
+                )
+            show_info(
+                self, self.theme, "Controls applied",
+                f"Verified {ok} of {len(results)} setting(s) on {target}.",
+                detail="\n".join(detail_lines),
+            )
+
+        self.app._run(work, done, busy_text="Applying auto-update & sideload controls\u2026")
+
+    def apply_protections_all(self) -> None:
+        disable_upd = bool(self.disable_updates_var.get())
+        allow_sl = bool(self.allow_sideload_var.get())
+
+        def discover_work():
+            return self.controller.connected_fire_tv_serials()
+
+        def after_discover(devices) -> None:
+            if not devices:
+                show_info(
+                    self, self.theme, "No authorized Fire TVs found",
+                    "Connect and authorize at least one Amazon Fire TV Cube or Fire TV Stick over ADB first.",
+                )
+                return
+            labels = [lbl for _ser, lbl in devices]
+            serials = [ser for ser, _lbl in devices]
+            if not ask_confirm(
+                self, self.theme, "Apply to All Connected Fire TVs",
+                f"Apply these reversible controls to {len(devices)} Fire TV device(s)?",
+                self._protection_summary_lines(disable_upd, allow_sl, labels),
+                confirm_text=f"Apply to {len(devices)} Fire TV(s)", danger=False,
+            ):
+                return
+
+            def apply_work():
+                return cleaner.apply_controls_to_devices(
+                    self.controller.adb.adb_path,
+                    serials,
+                    disable_auto_updates=disable_upd,
+                    allow_sideload_unrestricted=allow_sl,
+                )
+
+            def apply_done(reports: List[cleaner.ControlApplyReport]) -> None:
+                lines = []
+                for rep in reports:
+                    lines.append(rep.summary())
+                    for r in rep.results:
+                        if not r.verified:
+                            lines.append(f"    REFUSED: {r.setting} -> {r.observed or r.output}")
+                lines.append("")
+                lines.append(
+                    "Tip: For 100% network-level OTA blocking, also block the domains in "
+                    "'ROUTER / DNS OTA BLOCKLIST' and turn off Appstore Automatic Updates on each TV."
+                )
+                self.protections_status.configure(
+                    text=" | ".join(rep.summary() for rep in reports),
+                    fg=COLORS["green"] if all(rep.failed_count == 0 for rep in reports) else COLORS["yellow"],
+                )
+                show_info(
+                    self, self.theme, "Applied to all connected Fire TVs",
+                    f"Processed {len(reports)} Fire TV device(s).",
+                    detail="\n".join(lines),
+                )
+
+            self.app._run(
+                apply_work, apply_done,
+                busy_text=f"Applying controls to {len(devices)} Fire TV device(s)\u2026",
+            )
+
+        self.app._run(discover_work, after_discover,
+                      busy_text="Finding connected Amazon Fire TV devices\u2026")
+
+    def show_ota_dns_blocklist(self) -> None:
+        lines = [
+            "Modern Fire OS 7.6+ and Fire OS 8.1+ protect OTA packages from `pm disable-user`",
+            "at the OS level (raising SecurityException). This app safely restricts OTA",
+            "background execution, disables auto-offload, and sets the AOSP OTA flag.",
+            "",
+            "For 100% OS-level OTA update blocking, block these domains in your router,",
+            "Pi-hole, AdGuard Home, or NextDNS:",
+            "",
+            *[f"  \u2022 {domain}" for domain in cleaner.OTA_DNS_BLOCKLIST],
+            "",
+            "Also turn off Appstore automatic app updates on each Fire TV:",
+            "  Settings \u2192 Applications \u2192 Appstore \u2192 Automatic Updates \u2192 OFF",
+        ]
+        show_info(
+            self, self.theme, "Router / DNS OTA Blocklist & TV Settings",
+            "Complete Fire TV Auto-Update Blocking Guide",
+            detail="\n".join(lines),
+        )
 
     # ------------------------------------------------------------- candidates
     def hide_candidates(self) -> List[PackageInfo]:

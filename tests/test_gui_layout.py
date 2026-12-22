@@ -818,3 +818,23 @@ def test_sideloaded_update_check_is_manual_and_one_at_a_time(window, monkeypatch
     assert "1 update(s) available" in page.sl_update_summary_label.cget("text")
 
 
+def test_cleanup_page_has_update_and_sideload_toggles(window):
+    window.show_page("cleanup")
+    pump(window, 4)
+    page = window._pages["cleanup"]
+    for attr in (
+        "chk_disable_updates",
+        "chk_allow_sideload",
+        "btn_read_protections",
+        "btn_apply_protections",
+        "btn_apply_all_devices",
+        "btn_ota_dns_guide",
+        "protections_status",
+    ):
+        widget = getattr(page, attr)
+        assert widget.winfo_ismapped() == 1, f"{attr} should be visible"
+        assert widget.winfo_width() > 20, f"{attr} has collapsed width"
+    assert page.disable_updates_var.get() is True
+    assert page.allow_sideload_var.get() is True
+
+

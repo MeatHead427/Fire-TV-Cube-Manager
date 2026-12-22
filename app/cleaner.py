@@ -440,3 +440,376 @@ REMOTE_KEYS: Dict[str, str] = {
     "WAKE": "KEYCODE_WAKEUP",
     "SLEEP": "KEYCODE_SLEEP",
 }
+
+
+# ------------------------------------ reversible auto-update & sideload controls
+OTA_PACKAGES: Tuple[str, ...] = (
+    "com.amazon.device.software.ota",
+    "com.amazon.device.software.ota.override",
+    "com.amazon.tv.forcedotaupdater.v2",
+    "com.amazon.dcp",
+)
+
+SIDELOAD_INSTALLER_PACKAGES: Tuple[str, ...] = (
+    "com.esaba.downloader",
+    "link.unlinked",
+    "com.apktime.apktime",
+    "org.xbmc.kodi",
+    "com.stremio.one",
+)
+
+DEFAULT_AUTO_OFFLOAD_THRESHOLD = "838860800"
+
+OTA_DNS_BLOCKLIST: Tuple[str, ...] = (
+    "d1s31zyz7dcc2d.cloudfront.net",
+    "amzdigital-a.akamaihd.net",
+    "amzdigitaldownloads.edgesuite.net",
+    "softwareupdates.amazon.com",
+    "updates.amazon.com",
+    "ota-cloudfront.s3.amazonaws.com",
+)
+
+
+@dataclass
+class UpdateSideloadState:
+    """Snapshot of Fire TV auto-update and sideload-restriction settings."""
+
+    ota_disable_auto_update: str = ""
+    auto_offload_threshold: str = ""
+    ota_bg_restricted: Dict[str, bool] = field(default_factory=dict)
+    install_non_market_apps: str = ""
+    package_verifier_enable: str = ""
+    verifier_verify_adb_installs: str = ""
+    installer_permissions: Dict[str, str] = field(default_factory=dict)
+
+    @property
+    def auto_updates_restricted(self) -> bool:
+        return self.ota_disable_auto_update == "1" and (
+            self.auto_offload_threshold == "0"
+            or any(self.ota_bg_restricted.values())
+        )
+
+    @property
+    def sideload_unrestricted(self) -> bool:
+        return (
+            self.install_non_market_apps == "1"
+            and self.package_verifier_enable == "0"
+            and self.verifier_verify_adb_installs == "0"
+        )
+
+    def summary(self) -> str:
+        ota_total = len(self.ota_bg_restricted)
+        ota_rest = sum(1 for v in self.ota_bg_restricted.values() if v)
+        inst_total = len(self.installer_permissions)
+        inst_allow = sum(1 for v in self.installer_permissions.values() if v == "allow")
+        upd_label = "Restricted" if self.auto_updates_restricted else "Default / Active"
+        offload_label = "OFF" if self.auto_offload_threshold == "0" else (
+            self.auto_offload_threshold or "unknown"
+        )
+        flag_label = "ON" if self.ota_disable_auto_update == "1" else "OFF"
+        sl_label = "Unrestricted" if self.sideload_unrestricted else "Restricted / Default"
+        unk_label = "ON" if self.install_non_market_apps == "1" else "OFF"
+        ver_label = (
+            "OFF"
+            if (self.package_verifier_enable == "0"
+                and self.verifier_verify_adb_installs == "0")
+            else "ON / Default"
+        )
+        return (
+            f"Auto-Updates: {upd_label} "
+            f"(OTA bg {ota_rest}/{ota_total}, Offload {offload_label}, AOSP OTA flag {flag_label})  \u2022  "
+            f"Sideloading: {sl_label} "
+            f"(Unknown Sources {unk_label}, Verifier {ver_label}, Installers {inst_allow}/{inst_total} allowed)"
+        )
+
+
+@dataclass
+class ControlApplyReport:
+    """Result of applying auto-update/sideload controls to one Fire TV device."""
+
+    device: str
+    results: List[TweakResult] = field(default_factory=list)
+    notes: List[str] = field(default_factory=list)
+
+    @property
+    def verified_count(self) -> int:
+        return sum(1 for r in self.results if r.verified)
+
+    @property
+    def failed_count(self) -> int:
+        return sum(1 for r in self.results if not r.verified)
+
+    def summary(self) -> str:
+        base = f"{self.device}: {self.verified_count}/{len(self.results)} verified"
+        if self.failed_count:
+            base += f" ({self.failed_count} refused by Fire OS)"
+        if self.notes:
+            base += " \u2014 " + "; ".join(self.notes)
+        return base
+
+
+def _package_installed(adb: AdbClient, package: str) -> bool:
+    res = adb.shell(f"pm path {package}", timeout=15)
+    return bool(res.ok and "package:" in (res.stdout or ""))
+
+
+def _parse_appop_mode(raw: str) -> str:
+    text = (raw or "").strip().lower()
+    if "ignore" in text:
+        return "ignore"
+    if "deny" in text:
+        return "deny"
+    if "allow" in text:
+        return "allow"
+    if "default" in text:
+        return "default"
+    return text.splitlines()[0].strip() if text else ""
+
+
+def _read_setting(adb: AdbClient, namespace: str, key: str) -> str:
+    res = adb.shell(f"settings get {namespace} {key}", timeout=15)
+    return _clean_setting_value(res.stdout) if res.ok else ""
+
+
+def _apply_setting(
+    adb: AdbClient,
+    namespace: str,
+    key: str,
+    val: str,
+    label: str,
+    operations: Optional[DeviceOperations] = None,
+    snapshot: Optional[DeviceSnapshot] = None,
+    batch_id: str = "",
+) -> TweakResult:
+    put_res = adb.shell(f"settings put {namespace} {key} {val}", timeout=15)
+    observed = _read_setting(adb, namespace, key)
+    verified = bool(put_res.ok and observed == val)
+    item = TweakResult(
+        setting=key,
+        namespace=namespace,
+        value=val,
+        verified=verified,
+        observed=observed,
+        command=put_res.command,
+        output=put_res.summary(240),
+    )
+    if operations is not None:
+        operations.record_custom(
+            package=f"settings.{namespace}.{key}",
+            label=label,
+            action="tweak-setting",
+            command=put_res.command,
+            return_code=put_res.returncode,
+            output=put_res.summary(300),
+            verified=verified,
+            verification_detail=(
+                f"Device confirmed {key}={observed}."
+                if verified else
+                f"Expected {val}, device reported '{observed or 'empty'}'."
+            ),
+            recovery="Toggle back in Clean & Optimize -> Auto-Updates & Sideload Protection.",
+            snapshot=snapshot,
+            batch_id=batch_id,
+        )
+    return item
+
+
+def _apply_appop(
+    adb: AdbClient,
+    package: str,
+    op: str,
+    mode: str,
+    label: str,
+    operations: Optional[DeviceOperations] = None,
+    snapshot: Optional[DeviceSnapshot] = None,
+    batch_id: str = "",
+) -> TweakResult:
+    set_res = adb.shell(f"appops set {package} {op} {mode}", timeout=15)
+    get_res = adb.shell(f"appops get {package} {op}", timeout=15)
+    observed = _parse_appop_mode(get_res.stdout) if get_res.ok else ""
+    out_lower = (set_res.combined or "").lower()
+    refused = "securityexception" in out_lower or "permission" in out_lower or "error" in out_lower
+    verified = bool(set_res.ok and not refused and mode in observed)
+    item = TweakResult(
+        setting=f"{package}:{op}",
+        namespace="appops",
+        value=mode,
+        verified=verified,
+        observed=observed,
+        command=set_res.command,
+        output=set_res.summary(240),
+    )
+    if operations is not None:
+        operations.record_custom(
+            package=package,
+            label=label,
+            action="set-appop",
+            command=set_res.command,
+            return_code=set_res.returncode,
+            output=set_res.summary(300),
+            verified=verified,
+            verification_detail=(
+                f"Device confirmed {op}={observed} for {package}."
+                if verified else
+                f"Expected {op}={mode}, device reported '{observed or set_res.summary(120)}'."
+            ),
+            recovery="Toggle back in Clean & Optimize -> Auto-Updates & Sideload Protection.",
+            snapshot=snapshot,
+            batch_id=batch_id,
+        )
+    return item
+
+
+def read_update_sideload_state(adb: AdbClient) -> UpdateSideloadState:
+    """Read current Fire TV auto-update and sideload-restriction state over ADB."""
+    ota_bg: Dict[str, bool] = {}
+    for pkg in OTA_PACKAGES:
+        if not _package_installed(adb, pkg):
+            continue
+        bg = _parse_appop_mode(adb.shell(f"appops get {pkg} RUN_IN_BACKGROUND", timeout=15).stdout)
+        any_bg = _parse_appop_mode(
+            adb.shell(f"appops get {pkg} RUN_ANY_IN_BACKGROUND", timeout=15).stdout
+        )
+        ota_bg[pkg] = (bg == "ignore" or any_bg == "ignore")
+
+    installer_perms: Dict[str, str] = {}
+    for pkg in SIDELOAD_INSTALLER_PACKAGES:
+        if not _package_installed(adb, pkg):
+            continue
+        mode = _parse_appop_mode(
+            adb.shell(f"appops get {pkg} REQUEST_INSTALL_PACKAGES", timeout=15).stdout
+        )
+        installer_perms[pkg] = mode or "default"
+
+    return UpdateSideloadState(
+        ota_disable_auto_update=_read_setting(adb, "global", "ota_disable_automatic_update"),
+        auto_offload_threshold=_read_setting(adb, "secure", "dyno_auto_app_offload_threshold"),
+        ota_bg_restricted=ota_bg,
+        install_non_market_apps=_read_setting(adb, "secure", "install_non_market_apps"),
+        package_verifier_enable=_read_setting(adb, "global", "package_verifier_enable"),
+        verifier_verify_adb_installs=_read_setting(adb, "global", "verifier_verify_adb_installs"),
+        installer_permissions=installer_perms,
+    )
+
+
+def apply_update_controls(
+    adb: AdbClient,
+    disable_auto_updates: bool,
+    operations: Optional[DeviceOperations] = None,
+    snapshot: Optional[DeviceSnapshot] = None,
+    batch_id: str = "",
+) -> List[TweakResult]:
+    """Reversibly restrict or restore Fire TV OTA / auto-offload activity.
+
+    Does NOT call ``pm disable-user`` on protected ``risk.RED`` OTA packages,
+    because Fire OS 7.6+ and 8.1+ reject it with ``SecurityException``.
+    """
+    results: List[TweakResult] = []
+    if disable_auto_updates:
+        results.append(_apply_setting(
+            adb, "global", "ota_disable_automatic_update", "1",
+            "Disable automatic OTA flag", operations, snapshot, batch_id,
+        ))
+        results.append(_apply_setting(
+            adb, "secure", "dyno_auto_app_offload_threshold", "0",
+            "Disable automatic app offloading", operations, snapshot, batch_id,
+        ))
+        mode = "ignore"
+    else:
+        results.append(_apply_setting(
+            adb, "global", "ota_disable_automatic_update", "0",
+            "Restore automatic OTA flag", operations, snapshot, batch_id,
+        ))
+        results.append(_apply_setting(
+            adb, "secure", "dyno_auto_app_offload_threshold", DEFAULT_AUTO_OFFLOAD_THRESHOLD,
+            "Restore automatic app offloading", operations, snapshot, batch_id,
+        ))
+        mode = "allow"
+
+    for pkg in OTA_PACKAGES:
+        if not _package_installed(adb, pkg):
+            continue
+        results.append(_apply_appop(
+            adb, pkg, "RUN_IN_BACKGROUND", mode,
+            f"Set {pkg} RUN_IN_BACKGROUND={mode}", operations, snapshot, batch_id,
+        ))
+        results.append(_apply_appop(
+            adb, pkg, "RUN_ANY_IN_BACKGROUND", mode,
+            f"Set {pkg} RUN_ANY_IN_BACKGROUND={mode}", operations, snapshot, batch_id,
+        ))
+    return results
+
+
+def apply_sideload_controls(
+    adb: AdbClient,
+    allow_unrestricted: bool,
+    operations: Optional[DeviceOperations] = None,
+    snapshot: Optional[DeviceSnapshot] = None,
+    batch_id: str = "",
+) -> List[TweakResult]:
+    """Reversibly unblock or restore Fire TV sideload verification & permissions."""
+    results: List[TweakResult] = []
+    if allow_unrestricted:
+        results.append(_apply_setting(
+            adb, "secure", "install_non_market_apps", "1",
+            "Allow unknown / non-market apps", operations, snapshot, batch_id,
+        ))
+        results.append(_apply_setting(
+            adb, "global", "package_verifier_enable", "0",
+            "Disable package verifier", operations, snapshot, batch_id,
+        ))
+        results.append(_apply_setting(
+            adb, "global", "verifier_verify_adb_installs", "0",
+            "Disable ADB install verifier", operations, snapshot, batch_id,
+        ))
+        perm_mode = "allow"
+    else:
+        results.append(_apply_setting(
+            adb, "secure", "install_non_market_apps", "0",
+            "Restore unknown / non-market apps default", operations, snapshot, batch_id,
+        ))
+        results.append(_apply_setting(
+            adb, "global", "package_verifier_enable", "1",
+            "Restore package verifier", operations, snapshot, batch_id,
+        ))
+        results.append(_apply_setting(
+            adb, "global", "verifier_verify_adb_installs", "1",
+            "Restore ADB install verifier", operations, snapshot, batch_id,
+        ))
+        perm_mode = "default"
+
+    for pkg in SIDELOAD_INSTALLER_PACKAGES:
+        if not _package_installed(adb, pkg):
+            continue
+        results.append(_apply_appop(
+            adb, pkg, "REQUEST_INSTALL_PACKAGES", perm_mode,
+            f"Set {pkg} REQUEST_INSTALL_PACKAGES={perm_mode}",
+            operations, snapshot, batch_id,
+        ))
+    return results
+
+
+def apply_controls_to_devices(
+    adb_path: str,
+    serials: Sequence[str],
+    *,
+    disable_auto_updates: bool,
+    allow_sideload_unrestricted: bool,
+) -> List[ControlApplyReport]:
+    """Apply auto-update and sideload controls across multiple Fire TV serials."""
+    reports: List[ControlApplyReport] = []
+    for serial in serials:
+        client = AdbClient(adb_path)
+        client.serial = serial
+        model = (client.getprop("ro.product.model") or "").strip()
+        label = f"{model} ({serial})" if model else serial
+        report = ControlApplyReport(device=label)
+        try:
+            report.results.extend(apply_update_controls(client, disable_auto_updates))
+            report.results.extend(
+                apply_sideload_controls(client, allow_sideload_unrestricted)
+            )
+        except Exception as exc:  # noqa: BLE001
+            report.notes.append(str(exc))
+        reports.append(report)
+    return reports

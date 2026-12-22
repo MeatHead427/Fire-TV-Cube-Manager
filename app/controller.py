@@ -15,7 +15,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
-from . import discovery, history as history_mod, optimizer, paths, risk
+from . import cleaner, discovery, history as history_mod, optimizer, paths, risk
 from .adbutil import AdbClient, AdbError, AdbResult
 from .apkmeta import InstallResult, inspect_apk, install_apk
 from .deviceinfo import DeviceSnapshot, collect_device
@@ -575,6 +575,59 @@ class Controller:
             self.snapshot,
             file_paths,
             batch_id=batch_id,
+        )
+
+    # --------------------------------- auto-update & sideload protection controls
+    def connected_fire_tv_serials(self) -> List[Tuple[str, str]]:
+        """Return ``[(serial, label)]`` for authorized Amazon Fire TV devices only."""
+        from .adbutil import AdbClient
+
+        results: List[Tuple[str, str]] = []
+        for serial, state in self.adb.devices():
+            if state != "device":
+                continue
+            probe = AdbClient(self.adb.adb_path)
+            probe.serial = serial
+            manufacturer = (probe.getprop("ro.product.manufacturer") or "").strip()
+            model = (probe.getprop("ro.product.model") or "").strip()
+            if model.upper().startswith("AFT") or manufacturer.lower() == "amazon":
+                label = f"{model or 'Fire TV'} ({serial})"
+                results.append((serial, label))
+        return results
+
+    def read_update_sideload_state(self) -> cleaner.UpdateSideloadState:
+        return cleaner.read_update_sideload_state(self.adb)
+
+    def apply_update_sideload_controls(
+        self,
+        disable_auto_updates: bool,
+        allow_sideload_unrestricted: bool,
+        batch_id: str = "",
+    ) -> List[cleaner.TweakResult]:
+        out: List[cleaner.TweakResult] = []
+        out.extend(cleaner.apply_update_controls(
+            self.adb, disable_auto_updates, self.operations, self.snapshot,
+            batch_id=batch_id,
+        ))
+        out.extend(cleaner.apply_sideload_controls(
+            self.adb, allow_sideload_unrestricted, self.operations, self.snapshot,
+            batch_id=batch_id,
+        ))
+        return out
+
+    def apply_update_sideload_controls_all_devices(
+        self,
+        disable_auto_updates: bool,
+        allow_sideload_unrestricted: bool,
+    ) -> List[cleaner.ControlApplyReport]:
+        targets = [serial for serial, _label in self.connected_fire_tv_serials()]
+        if not targets and self.adb.serial:
+            targets = [self.adb.serial]
+        return cleaner.apply_controls_to_devices(
+            self.adb.adb_path,
+            targets,
+            disable_auto_updates=disable_auto_updates,
+            allow_sideload_unrestricted=allow_sideload_unrestricted,
         )
 
     def favorite_packages(self) -> List[Tuple[str, str]]:

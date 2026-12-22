@@ -14,13 +14,35 @@ inspect, manage, organise and safely clean it up — without typing ADB commands
 **Project Developer:** Kenneth S. ([MeatHead427](https://github.com/MeatHead427))  
 **GitHub Handle:** [MeatHead427](https://github.com/MeatHead427)  
 **Support / Donate:** [Ko-fi (meathead427)](https://ko-fi.com/meathead427)  
-**Version:** 1.7.4 (Firestick 0X6G Sideloaded Apps & Manual One-at-a-Time Update Check)  
+**Version:** 1.7.5 (Reversible Auto-Update & Sideload Protection Controls)  
 **License:** [MIT](LICENSE) — open source and free to fork, modify, and contribute  
 **Built for:** Windows 10 / 11 · Python 3.10+ (stdlib only) · ADB (Android SDK Platform Tools)
 
 ---
 
-## 0.0 What is new in 1.7.4 — Firestick Sideloaded Apps & Manual Update Check
+## 0.0 What is new in 1.7.5 — Auto-Update & Sideload Protection Toggles
+
+Adds reversible **Auto-Updates** and **Sideload Protection** controls on **Clean & Optimize**
+— with both single-device and **all connected Fire TVs** apply buttons:
+
+* **Disable Auto-Updates toggle:** Sets `global.ota_disable_automatic_update=1`, turns
+  off automatic app offloading (`secure.dyno_auto_app_offload_threshold=0`), and restricts
+  background execution (`RUN_IN_BACKGROUND` / `RUN_ANY_IN_BACKGROUND` → `ignore`) on
+  installed Amazon OTA packages without attempting unsafe `pm disable-user` on protected
+  system packages.
+* **Unblock Sideloaded Apps toggle:** Ensures `secure.install_non_market_apps=1`, turns
+  off `package_verifier_enable` and `verifier_verify_adb_installs`, and grants
+  `REQUEST_INSTALL_PACKAGES` (`allow`) to installed sideloading installers (`Downloader`,
+  `Unlinked`, `APKTime`, `Kodi`, `Stremio`).
+* **Multi-device apply:** **`APPLY TO ALL CONNECTED FIRE TVs`** automatically filters to
+  authorized Amazon Fire TV devices (`AFT*` / `Amazon`) so phones or other USB Android
+  devices are never touched, and reports exact per-command verification.
+* **Honest Router / DNS OTA Blocklist guide:** Lists Amazon's OTA domains plus the
+  on-TV **Appstore → Automatic Updates → OFF** setting for full network-level blocking.
+
+---
+
+## 0.0a What was new in 1.7.4 — Firestick Sideloaded Apps & Manual Update Check
 
 Adds the sideloaded apps discovered on the connected **Fire TV Stick 4K Max 2nd Gen**
 (`AFTKRT`, Fire OS 8.1.8.6) and introduces a strictly manual, one-at-a-time update
@@ -338,7 +360,7 @@ Full details, including the honest limits, are in
 ## 1. Installation & Running
 
 ### Option A — Windows Installer (Recommended)
-1. Download **`Fire-TV-Cube-Manager-v1.7.4-Windows-Installer.zip`** from the
+1. Download **`Fire-TV-Cube-Manager-v1.7.5-Windows-Installer.zip`** from the
    [Releases page](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases).
 2. Extract the archive and double-click **`Install.cmd`**.
 3. The installer copies the app to `%LOCALAPPDATA%\Programs\Fire TV Cube Manager`,
@@ -347,7 +369,7 @@ Full details, including the honest limits, are in
    Platform Tools (`adb.exe`) if ADB is not already installed.
 
 ### Option B — Portable Single-File Executable
-1. Download **`Fire-TV-Cube-Manager-v1.7.4-Windows-Portable.exe`** from
+1. Download **`Fire-TV-Cube-Manager-v1.7.5-Windows-Portable.exe`** from
    [Releases](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases).
 2. Double-click it to run directly with zero installation.
 
