@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fire-tv-cube-manager"
-version = "1.7.7"
+version = "1.7.8"
 description = "Windows desktop manager, safe debloater, optimizer, Kodi/Stremio manager, and virtual remote for Amazon Fire TV Cube over ADB"
 readme = "README.md"
 license = { text = "MIT" }

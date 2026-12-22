@@ -14,13 +14,35 @@ inspect, manage, organise and safely clean it up — without typing ADB commands
 **Project Developer:** Kenneth S. ([MeatHead427](https://github.com/MeatHead427))  
 **GitHub Handle:** [MeatHead427](https://github.com/MeatHead427)  
 **Support / Donate:** [Ko-fi (meathead427)](https://ko-fi.com/meathead427)  
-**Version:** 1.7.7 (Fire OS 8 Kodi Scoped Storage Fix & Cleaner Skin Info)  
+**Version:** 1.7.8 (Kodi Skin Activation, Log Rotation & Transitive Dependencies Fix)  
 **License:** [MIT](LICENSE) — open source and free to fork, modify, and contribute  
 **Built for:** Windows 10 / 11 · Python 3.10+ (stdlib only) · ADB (Android SDK Platform Tools)
 
 ---
 
-## 0.0 What is new in 1.7.7 — Fire OS 8 Kodi Scoped Storage Fix
+## 0.0 What is new in 1.7.8 — Kodi Skin Activation & Dependency Fix
+
+Fixes the skin activation failures on Kodi 21 (Omega) / Fire OS 8 where a skin installed
+cleanly but reported `Kodi reports 'no skin' instead of 'skin.<name>'`:
+
+* **Strip stale `default="true"` in `guisettings.xml` (`app/kodi.py`):** Rewrites
+  `<setting id="lookandfeel.skin">` without `default="true"` so Kodi 21 honors the
+  selected skin instead of silently falling back to `skin.estuary`.
+* **Fix `kodi.log` rotation detection:** Archives `kodi.log` to `kodi.old.log` while Kodi
+  is stopped and adds a first-line (`head -n 1`) rotation check so verification always
+  reads the fresh launch log even when its byte size is equal to or larger than the old
+  log. Also breaks early if Kodi finishes booting into a different skin.
+* **Batch-enable disabled skins & dependencies:** Updates `skin_id` and all installed
+  non-builtin dependencies together in one `Addons33.db` transaction while Kodi is
+  stopped, using an integer `disabledReason` (`0`/`1`) and clearing stale `-wal`/`-shm`/
+  `-journal` files.
+* **Transitive dependency resolution:** `ensure_dependencies()` now recursively installs
+  missing transitive dependencies from the official Kodi repository in a single batch
+  (skipping virtual `xbmc.*` / `kodi.*` built-ins) and restarts Kodi once.
+
+---
+
+## 0.0a What was new in 1.7.7 — Fire OS 8 Kodi Scoped Storage Fix
 
 Fixes the `Permission denied` errors when reading, backing up, or pushing Kodi skins and
 add-ons on **Fire OS 8 (Android 11 / API 30)** devices (such as Fire TV Stick 4K Max 2nd Gen):

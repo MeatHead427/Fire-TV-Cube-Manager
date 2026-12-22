@@ -230,6 +230,21 @@ class FakeAdb:
             self.running = True
             result.stdout = "Events injected: 1\n"
             self._advance_log()
+        elif command.startswith("mv -f "):
+            parts = command.split()
+            if len(parts) >= 4:
+                src = self._path(parts[2])
+                dst = self._path(parts[3])
+                if src.exists():
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(src), str(dst))
+        elif command.startswith("head -n 1 "):
+            parts = command.split()
+            target = self._path(parts[3]) if len(parts) >= 4 else \
+                self.device / ".kodi" / "temp" / "kodi.log"
+            if target.exists():
+                lines = target.read_text(encoding="utf-8").splitlines()
+                result.stdout = (lines[0] + "\n") if lines else ""
         elif command.startswith("wc -c"):
             parts = command.split()
             target = self._path(parts[2]) if len(parts) > 2 else \
@@ -775,3 +790,194 @@ def test_setup_scoped_storage_redirect_and_guisettings_backup(tmp_path, monkeypa
     bp, bmsg = kodi.guisettings_backup(client, tmp_path)
     assert bp is not None and bp.exists(), bmsg
     assert client.pulled == [f"{kodi.RELOCATED_KODI_FILES}/.kodi/userdata/guisettings.xml"]
+
+
+def test_set_skin_in_settings_strips_default_true():
+    updated = kodi.set_skin_in_settings(GUISETTINGS_XML, "skin.ftv")
+    assert '<setting id="lookandfeel.skin">skin.ftv</setting>' in updated
+    assert 'id="lookandfeel.skin" default="true"' not in updated
+    assert kodi.parse_active_skin(updated) == "skin.ftv"
+    assert "lookandfeel.skinzoom" in updated
+
+
+def test_activate_skin_handles_log_rotation_with_same_or_larger_size(tmp_path, monkeypatch):
+    device = _device(tmp_path)
+    skin_dir = device / ".kodi" / "addons" / "skin.arctic.zephyr.mod"
+    skin_dir.mkdir(parents=True, exist_ok=True)
+    (skin_dir / "addon.xml").write_text(SKIN_XML, encoding="utf-8")
+    _make_db(
+        device / ".kodi" / "userdata" / "Database" / "Addons33.db",
+        [
+            ("skin.xenon", 1, "3.2.2"),
+            ("skin.arctic.zephyr.mod", 1, "3.0.3"),
+            ("script.module.jurialmunkey", 1, "0.2.35"),
+        ],
+    )
+    gs = device / ".kodi" / "userdata" / "guisettings.xml"
+    gs.write_text(
+        GUISETTINGS_XML.replace("</settings>", (" " * 260) + "</settings>"),
+        encoding="utf-8",
+    )
+    log = device / ".kodi" / "temp" / "kodi.log"
+    old_content = (
+        "2026-12-22 06:38:00.000 T:1    info <general>: Starting Kodi (21.3)\n"
+        + (" " * 120) + "\n"
+        "2026-12-22 06:38:02.000 T:1    info <general>:   load skin from: "
+        "/storage/emulated/0/KodiData/.kodi/addons/skin.xenon/ (version: 3.2.2)\n"
+        "2026-12-22 06:38:02.900 T:1    info <general>:   skin loaded...\n"
+    )
+    log.write_text(old_content, encoding="utf-8")
+
+    # Test both when `mv -f` is a no-op (exercises head -n 1 fallback) and same/larger size.
+    class RotatingLogAdb(FakeAdb):
+        def shell(self, command: str, timeout: float = 30):
+            if command.startswith("mv -f "):
+                return type("R", (), {
+                    "ok": True, "stdout": "", "stderr": "", "returncode": 0,
+                    "summary": lambda self, n=200: "",
+                })()
+            if command.startswith("head -n 1 "):
+                text = log.read_text(encoding="utf-8") if log.exists() else ""
+                first = text.splitlines()[0] + "\n" if text.splitlines() else ""
+                return type("R", (), {
+                    "ok": True, "stdout": first, "stderr": "", "returncode": 0,
+                    "summary": lambda self, n=200: self.stdout[:n],
+                })()
+            return super().shell(command, timeout=timeout)
+
+        def _advance_log(self) -> None:
+            new_content = (
+                "2026-12-22 06:45:00.000 T:9    info <general>: Starting Kodi (21.3)\n"
+                + (" " * 240) + "\n"
+                "2026-12-22 06:45:02.000 T:9    info <general>:   load skin from: "
+                "/storage/emulated/0/KodiData/.kodi/addons/skin.arctic.zephyr.mod/ "
+                "(version: 3.0.3)\n"
+                "2026-12-22 06:45:02.900 T:9    info <general>:   skin loaded...\n"
+            )
+            assert len(new_content.encode("utf-8")) > len(old_content.encode("utf-8"))
+            log.write_text(new_content, encoding="utf-8")
+
+    monkeypatch.setattr(kodi.time, "sleep", lambda _s: None)
+    client = RotatingLogAdb(device)
+    outcome = kodi.activate_skin(client, "skin.arctic.zephyr.mod",
+                                 backup_dir=tmp_path / "bk", wait_seconds=30)
+    assert outcome.ok is True, outcome.detail
+    assert outcome.verified is True, outcome.detail
+    live_gs = gs.read_text(encoding="utf-8")
+    assert '<setting id="lookandfeel.skin">skin.arctic.zephyr.mod</setting>' in live_gs
+    assert 'default="true"' not in live_gs.split("lookandfeel.skinzoom")[0]
+
+
+def test_activate_skin_enables_disabled_skin_and_dependencies(tmp_path, monkeypatch):
+    device = _device(tmp_path)
+    skin_dir = device / ".kodi" / "addons" / "skin.arctic.zephyr.mod"
+    skin_dir.mkdir(parents=True, exist_ok=True)
+    (skin_dir / "addon.xml").write_text(SKIN_XML, encoding="utf-8")
+    dep_dir = device / ".kodi" / "addons" / "script.module.jurialmunkey"
+    dep_dir.mkdir(parents=True, exist_ok=True)
+    (dep_dir / "addon.xml").write_text(
+        '<addon id="script.module.jurialmunkey" name="JM" version="0.2.35">'
+        '<requires><import addon="xbmc.python" version="3.0.0"/></requires>'
+        '<extension point="xbmc.python.module"/></addon>',
+        encoding="utf-8",
+    )
+    db_path = device / ".kodi" / "userdata" / "Database" / "Addons33.db"
+    conn = sqlite3.connect(db_path)
+    conn.execute("drop table if exists installed")
+    conn.execute(
+        "create table installed (id integer primary key, addonID text unique, "
+        "enabled integer, disabledReason integer not null default 0)"
+    )
+    conn.executemany(
+        "insert into installed (addonID, enabled, disabledReason) values (?, ?, ?)",
+        [
+            ("skin.xenon", 1, 0),
+            ("skin.arctic.zephyr.mod", 0, 1),
+            ("script.module.jurialmunkey", 0, 1),
+        ],
+    )
+    conn.commit()
+    conn.close()
+    (device / ".kodi" / "userdata" / "guisettings.xml").write_text(
+        GUISETTINGS_XML.replace("</settings>", (" " * 260) + "</settings>"),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(kodi.time, "sleep", lambda _s: None)
+    client = FakeAdb(device)
+    outcome = kodi.activate_skin(client, "skin.arctic.zephyr.mod",
+                                 backup_dir=tmp_path / "bk", wait_seconds=30)
+    assert outcome.ok is True, outcome.detail
+    conn = sqlite3.connect(db_path)
+    try:
+        rows = {
+            r[0]: (r[1], r[2])
+            for r in conn.execute(
+                "select addonID, enabled, disabledReason from installed"
+            ).fetchall()
+        }
+    finally:
+        conn.close()
+    assert rows["skin.arctic.zephyr.mod"] == (1, 0)
+    assert rows["script.module.jurialmunkey"] == (1, 0)
+
+
+def test_ensure_dependencies_installs_transitive_and_skips_builtins(tmp_path, monkeypatch):
+    device = _device(tmp_path)
+    client = FakeAdb(device)
+    dep1_zip = tmp_path / "dep1.zip"
+    with zipfile.ZipFile(dep1_zip, "w") as zf:
+        zf.writestr(
+            "script.skinshortcuts/addon.xml",
+            '<addon id="script.skinshortcuts" name="Skin Shortcuts" version="2.0.3">'
+            '<requires>'
+            '<import addon="xbmc.python" version="3.0.0"/>'
+            '<import addon="script.module.simpleeval" version="0.9.10"/>'
+            '</requires>'
+            '<extension point="xbmc.python.script"/></addon>',
+        )
+    dep2_zip = tmp_path / "dep2.zip"
+    with zipfile.ZipFile(dep2_zip, "w") as zf:
+        zf.writestr(
+            "script.module.simpleeval/addon.xml",
+            '<addon id="script.module.simpleeval" name="simpleeval" version="0.9.13">'
+            '<requires><import addon="xbmc.python" version="3.0.0"/></requires>'
+            '<extension point="xbmc.python.module"/></addon>',
+        )
+    manifest = kodi.AddonManifest(
+        addon_id="skin.test",
+        kind="skin",
+        dependencies=[("xbmc.python", "3.0.0"), ("script.skinshortcuts", "2.0.0")],
+    )
+
+    def fake_fetch(url):
+        if "script.skinshortcuts" in url:
+            return '<a href="script.skinshortcuts-2.0.3.zip">z</a>'
+        if "script.module.simpleeval" in url:
+            return '<a href="script.module.simpleeval-0.9.13.zip">z</a>'
+        raise AssertionError(f"Unexpected fetch (builtin?): {url}")
+
+    def fake_download(url, target):
+        src = dep1_zip if "skinshortcuts" in url else dep2_zip
+        shutil.copyfile(src, target)
+        return True, ""
+
+    monkeypatch.setattr(kodi, "http_download", fake_download)
+    monkeypatch.setattr(kodi.time, "sleep", lambda _s: None)
+    report = kodi.ensure_dependencies(
+        client, manifest, "omega",
+        fetch=fake_fetch,
+        download_dir=tmp_path / "dl",
+        workdir=tmp_path / "work",
+        kodi_version="21.3",
+        register_timeout=1,
+    )
+    installed_ids = [aid for aid, _v in report.installed]
+    assert "script.skinshortcuts" in installed_ids
+    assert "script.module.simpleeval" in installed_ids
+    assert "xbmc.python" not in report.required
+    assert (device / ".kodi" / "addons" / "script.skinshortcuts" / "addon.xml").is_file()
+    assert (device / ".kodi" / "addons" / "script.module.simpleeval" / "addon.xml").is_file()
+    # Batch install stops Kodi once instead of once per dependency.
+    stop_calls = [c for c in client.calls if c.startswith("am force-stop")]
+    assert len(stop_calls) == 1
+

@@ -1116,7 +1116,7 @@ def log_since(client, offset: int) -> str:
     return result.stdout or ""
 
 
-SKIN_LOAD_RE = re.compile(r"load skin from: .*/addons/(skin\.[A-Za-z0-9._\-]+)/")
+SKIN_LOAD_RE = re.compile(r"load skin from: .*/addons/(skin\.[A-Za-z0-9._\-]+)(?:/|\s|$)")
 SKIN_LOADED_RE = re.compile(r"skin loaded", re.IGNORECASE)
 SKIN_FAIL_RE = re.compile(
     r"(failed to load skin|skin .*not compatible|incompatible skin|"
@@ -1251,13 +1251,16 @@ SKIN_SETTING_RE = re.compile(
 
 
 def set_skin_in_settings(xml: str, skin_id: str) -> str:
-    """Rewrite (or add) the ``lookandfeel.skin`` value in guisettings.xml."""
+    """Rewrite (or add) the ``lookandfeel.skin`` value in guisettings.xml.
+
+    Strips stale attributes such as ``default="true"`` so Kodi 21 honors the
+    selected skin instead of falling back to the built-in default.
+    """
+    replacement = f'<setting id="lookandfeel.skin">{skin_id}</setting>'
     if SKIN_SETTING_RE.search(xml or ""):
-        return SKIN_SETTING_RE.sub(
-            lambda match: match.group(1) + skin_id + match.group(3), xml, count=1)
+        return SKIN_SETTING_RE.sub(lambda _match: replacement, xml, count=1)
     if "</settings>" in (xml or ""):
-        addition = f'    <setting id="lookandfeel.skin">{skin_id}</setting>\n'
-        return xml.replace("</settings>", addition + "</settings>", 1)
+        return xml.replace("</settings>", f"    {replacement}\n</settings>", 1)
     return xml
 
 
@@ -1353,7 +1356,8 @@ def _wait_for_addon(client, workdir: Path, addon_id: str,
 
 def install_addon_package(client, zip_path: Path, *, kodi_version: str = "",
                           workdir: Optional[Path] = None,
-                          register_timeout: float = 75.0) -> InstallOutcome:
+                          register_timeout: float = 75.0,
+                          restart: bool = True) -> InstallOutcome:
     """Install a package file properly: unpack, place, let Kodi register it."""
     zip_path = Path(zip_path)
     outcome = InstallOutcome()
@@ -1379,11 +1383,12 @@ def install_addon_package(client, zip_path: Path, *, kodi_version: str = "",
             return outcome
         files = sum(1 for _item in folder.rglob("*") if _item.is_file())
         outcome.files = files
-        stopped, stop_message = stop_kodi(client)
-        if not stopped:
-            outcome.error = stop_message
-            outcome.detail = stop_message
-            return outcome
+        if restart:
+            stopped, stop_message = stop_kodi(client)
+            if not stopped:
+                outcome.error = stop_message
+                outcome.detail = stop_message
+                return outcome
         kp = resolve_kodi_paths(client)
         if kp.permission_denied:
             ok_redir, redir_msg = setup_scoped_storage_redirect(client)
@@ -1413,6 +1418,8 @@ def install_addon_package(client, zip_path: Path, *, kodi_version: str = "",
         outcome.ok = True
         outcome.detail = (f"{files} files placed in {kp.addons}/{manifest.addon_id} "
                           f"(version {placed.version or manifest.version}).")
+        if not restart:
+            return outcome
         start_kodi(client)
         enabled = _wait_for_addon(client, workdir or temp_root, manifest.addon_id,
                                   timeout=register_timeout)
@@ -1519,10 +1526,48 @@ class DependencyReport:
                 "are missing: " + ", ".join(self.missing))
 
 
+_BUILTIN_ADDON_PREFIXES = ("xbmc.", "kodi.")
+
+
+def is_builtin_addon(addon_id: str) -> bool:
+    """True for Kodi virtual/built-in add-ons that are not installed from a repo."""
+    return not addon_id or addon_id.startswith(_BUILTIN_ADDON_PREFIXES)
+
+
 def missing_dependencies(manifest: AddonManifest,
                          enabled: Dict[str, bool]) -> List[str]:
-    """Required dependencies that Kodi does not have installed."""
-    return [addon for addon in manifest.requires() if addon not in enabled]
+    """Required non-builtin dependencies that Kodi does not have installed."""
+    return [addon for addon in manifest.requires()
+            if not is_builtin_addon(addon) and addon not in enabled]
+
+
+def _collect_installed_dep_ids(client, root_manifest: AddonManifest,
+                               installed_map: Dict[str, bool],
+                               max_depth: int = 4) -> List[str]:
+    """BFS-walk installed non-builtin dependencies of ``root_manifest``."""
+    collected: List[str] = []
+    seen = {root_manifest.addon_id} if root_manifest.addon_id else set()
+    queue: List[Tuple[str, int]] = [
+        (dep, 1) for dep in root_manifest.requires()
+        if not is_builtin_addon(dep)
+    ]
+    while queue:
+        dep_id, depth = queue.pop(0)
+        if dep_id in seen or is_builtin_addon(dep_id):
+            continue
+        seen.add(dep_id)
+        if dep_id not in installed_map:
+            continue
+        collected.append(dep_id)
+        if depth >= max_depth:
+            continue
+        dep_manifest = read_addon_manifest(client, dep_id)
+        if dep_manifest.error:
+            continue
+        for sub_dep in dep_manifest.requires():
+            if sub_dep not in seen and not is_builtin_addon(sub_dep):
+                queue.append((sub_dep, depth + 1))
+    return collected
 
 
 def ensure_dependencies(client, manifest: AddonManifest, branch: str, *,
@@ -1531,9 +1576,10 @@ def ensure_dependencies(client, manifest: AddonManifest, branch: str, *,
                         workdir: Optional[Path] = None,
                         kodi_version: str = "",
                         register_timeout: float = 75.0,
-                        max_addons: int = 8) -> DependencyReport:
-    """Install the missing dependencies of a package from Kodi's official repo."""
-    report = DependencyReport(required=manifest.requires())
+                        max_addons: int = 30) -> DependencyReport:
+    """Install missing direct and transitive dependencies from Kodi's official repo."""
+    direct_required = [a for a in manifest.requires() if not is_builtin_addon(a)]
+    report = DependencyReport(required=direct_required)
     workdir = Path(workdir or tempfile.gettempdir())
     download_dir = Path(download_dir or workdir)
     download_dir.mkdir(parents=True, exist_ok=True)
@@ -1541,7 +1587,27 @@ def ensure_dependencies(client, manifest: AddonManifest, branch: str, *,
     db = pull_addons_db(client, workdir)
     enabled = read_enabled_map(db) if db else {}
     report.missing = missing_dependencies(manifest, enabled)
-    for addon_id in report.missing:
+
+    queue: List[str] = list(direct_required)
+    seen = {manifest.addon_id} if manifest.addon_id else set()
+    known_installed = set(enabled.keys())
+    stopped_for_batch = False
+    last_installed_id = ""
+
+    while queue:
+        addon_id = queue.pop(0)
+        if addon_id in seen or is_builtin_addon(addon_id):
+            continue
+        seen.add(addon_id)
+
+        if addon_id in known_installed:
+            dep_manifest = read_addon_manifest(client, addon_id)
+            if not dep_manifest.error:
+                for sub_dep in dep_manifest.requires():
+                    if sub_dep not in seen and not is_builtin_addon(sub_dep):
+                        queue.append(sub_dep)
+            continue
+
         if len(report.installed) >= max_addons:
             report.failed.append(f"{addon_id}: not attempted (limit reached)")
             continue
@@ -1555,13 +1621,34 @@ def ensure_dependencies(client, manifest: AddonManifest, branch: str, *,
             if not ok:
                 report.failed.append(f"{addon_id}: {download_error}")
                 continue
+        if not stopped_for_batch:
+            stopped, stop_message = stop_kodi(client)
+            if not stopped:
+                report.failed.append(f"{addon_id}: {stop_message}")
+                continue
+            stopped_for_batch = True
         outcome = install_addon_package(client, target, kodi_version=kodi_version,
                                         workdir=workdir,
-                                        register_timeout=register_timeout)
+                                        register_timeout=register_timeout,
+                                        restart=False)
         if outcome.ok:
             report.installed.append((addon_id, outcome.version))
+            known_installed.add(addon_id)
+            last_installed_id = addon_id
+            pkg_manifest = inspect_addon_zip(target)
+            if not pkg_manifest.error:
+                for sub_dep in pkg_manifest.requires():
+                    if sub_dep not in seen and not is_builtin_addon(sub_dep):
+                        queue.append(sub_dep)
         else:
             report.failed.append(f"{addon_id}: {outcome.detail or outcome.error}")
+
+    if stopped_for_batch:
+        start_kodi(client)
+        if last_installed_id:
+            _wait_for_addon(client, workdir, last_installed_id,
+                            timeout=register_timeout)
+
     db = pull_addons_db(client, workdir)
     still_missing = missing_dependencies(
         manifest, read_enabled_map(db) if db else {})
@@ -1606,59 +1693,103 @@ def read_db_snapshot(client, workdir: Path, attempts: int = 3
     return previous, {}, f"only an empty read was possible after {reads} attempt(s)"
 
 
-def set_addon_enabled(client, addon_id: str, enabled: bool,
-                      workdir: Path) -> Tuple[bool, str]:
-    """Enable or disable an add-on the way Kodi does, with the database safely replaced.
+def set_addons_enabled(client, addon_ids: Sequence[str], enabled: bool,
+                       workdir: Path) -> Tuple[bool, str]:
+    """Enable or disable one or more add-ons in one Addons33.db transaction.
 
-    Kodi refuses to load a *disabled* skin even when every dependency is present,
-    and it will not re-evaluate that state by itself.  The database is edited while
-    Kodi is stopped and then read back to confirm the new state.
+    Kodi refuses to load a *disabled* skin (or a skin with disabled required
+    dependencies), and it stores ``disabledReason`` as an integer in Kodi 21.
+    Stopping Kodi before pulling/replacing the DB and removing stale WAL/SHM/
+    journal files guarantees the new state sticks when Kodi restarts.
     """
+    targets = list(dict.fromkeys(aid for aid in addon_ids if aid))
+    if not targets:
+        return True, "No add-ons needed updating."
     workdir = Path(workdir)
-    db = pull_addons_db(client, workdir)
-    if db is None:
+    probe_db = pull_addons_db(client, workdir)
+    if probe_db is None:
         return False, "Kodi's add-on database could not be read."
-    conn = sqlite3.connect(db)
-    try:
-        row = conn.execute("select enabled from installed where addonID = ?",
-                           (addon_id,)).fetchone()
-        if row is None:
-            return False, f"{addon_id} is not installed, so it cannot be enabled."
-        try:
-            conn.execute("update installed set enabled = ?, disabledReason = '' "
-                         "where addonID = ?", (1 if enabled else 0, addon_id))
-        except sqlite3.OperationalError:
-            # Older databases have no disabledReason column.
-            conn.execute("update installed set enabled = ? where addonID = ?",
-                         (1 if enabled else 0, addon_id))
-        conn.commit()
-    finally:
-        conn.close()
+    probe_map = read_enabled_map(probe_db)
+    present = [aid for aid in targets if aid in probe_map]
+    if not present:
+        if len(targets) == 1:
+            return False, f"{targets[0]} is not installed, so it cannot be enabled."
+        return False, "None of the requested add-ons are installed."
+
     stopped, message = stop_kodi(client)
     if not stopped:
         return False, message
+
+    db = pull_addons_db(client, workdir)
+    if db is None:
+        return False, "Kodi's add-on database could not be read."
+    enabled_val = 1 if enabled else 0
+    reason_val = 0 if enabled else 1
+    updated: List[str] = []
+    conn = sqlite3.connect(db)
+    try:
+        for aid in targets:
+            row = conn.execute("select enabled from installed where addonID = ?",
+                               (aid,)).fetchone()
+            if row is None:
+                continue
+            try:
+                conn.execute(
+                    "update installed set enabled = ?, disabledReason = ? "
+                    "where addonID = ?",
+                    (enabled_val, reason_val, aid),
+                )
+            except sqlite3.OperationalError:
+                # Older databases have no disabledReason column.
+                conn.execute(
+                    "update installed set enabled = ? where addonID = ?",
+                    (enabled_val, aid),
+                )
+            updated.append(aid)
+        conn.commit()
+    finally:
+        conn.close()
+    if not updated:
+        return False, f"{targets[0]} is not installed, so it cannot be enabled."
+
     local = Path(tempfile.gettempdir()) / f"Addons33-{int(time.time())}.db"
     shutil.copyfile(db, local)
     kp = resolve_kodi_paths(client)
     remote_tmp = f"{kp.home}/userdata/Database/.Addons33-{int(time.time())}.tmp"
     pushed = client.run(["push", str(local), remote_tmp], timeout=300)
     if pushed.returncode != 0:
+        local.unlink(missing_ok=True)
         return False, f"The database could not be copied: {pushed.stderr.strip()[:200]}"
     try:
         written = client.shell(f"cat {remote_tmp} > {kp.addons_db}", timeout=120)
         if not written.ok:
             return False, f"The database could not be replaced: {written.summary(200)}"
+        client.shell(
+            f"rm -f {kp.addons_db}-wal {kp.addons_db}-shm {kp.addons_db}-journal 2>/dev/null",
+            timeout=30,
+        )
     finally:
         client.shell(f"rm -f {remote_tmp}", timeout=30)
         local.unlink(missing_ok=True)
     start_kodi(client)
     check = pull_addons_db(client, workdir)
     state = read_enabled_map(check) if check else {}
-    if state.get(addon_id) is enabled:
-        return True, (f"{addon_id} is now {'enabled' if enabled else 'disabled'} "
-                      "according to Kodi's database.")
-    return False, (f"Kodi still reports {addon_id} as "
-                   f"{'disabled' if enabled else 'enabled'}.")
+    mismatched = [aid for aid in updated if state.get(aid) is not enabled]
+    verb = "enabled" if enabled else "disabled"
+    opposite = "disabled" if enabled else "enabled"
+    if not mismatched:
+        if len(updated) == 1:
+            return True, f"{updated[0]} is now {verb} according to Kodi's database."
+        return True, f"{len(updated)} add-on(s) are now {verb} according to Kodi's database."
+    if len(mismatched) == 1 and len(updated) == 1:
+        return False, f"Kodi still reports {mismatched[0]} as {opposite}."
+    return False, f"Kodi still reports {len(mismatched)} add-on(s) as {opposite}: {', '.join(mismatched)}."
+
+
+def set_addon_enabled(client, addon_id: str, enabled: bool,
+                      workdir: Path) -> Tuple[bool, str]:
+    """Enable or disable an add-on the way Kodi does, with the database safely replaced."""
+    return set_addons_enabled(client, [addon_id], enabled, workdir)
 
 
 def activate_skin(client, skin_id: str, *, backup_dir: Path,
@@ -1679,15 +1810,18 @@ def activate_skin(client, skin_id: str, *, backup_dir: Path,
                          + ", ".join(missing) + "). Install them first, then activate.")
         outcome.detail = outcome.error
         return outcome
-    if installed_map.get(skin_id) is False:
-        # Kodi will refuse to load a disabled skin even with every dependency in
-        # place, so enable it first and re-read the database.
-        enabled_ok, enable_message = set_addon_enabled(client, skin_id, True,
-                                                       Path(backup_dir))
+    dep_ids = _collect_installed_dep_ids(client, manifest, installed_map)
+    to_enable = [aid for aid in ([skin_id] + dep_ids)
+                 if installed_map.get(aid) is False]
+    if to_enable:
+        # Kodi refuses to load a disabled skin or one with disabled required
+        # dependencies, so enable all of them in a single transaction first.
+        enabled_ok, enable_message = set_addons_enabled(client, to_enable, True,
+                                                        Path(backup_dir))
         outcome.detail = enable_message
         if not enabled_ok:
-            outcome.error = ("The skin is installed but disabled, and enabling it "
-                             f"failed: {enable_message}")
+            outcome.error = ("The skin or its dependencies are disabled, and enabling "
+                             f"them failed: {enable_message}")
             return outcome
         time.sleep(3.0)
     backup, backup_message = guisettings_backup(client, backup_dir)
@@ -1712,9 +1846,11 @@ def activate_skin(client, skin_id: str, *, backup_dir: Path,
     original = local_copy.read_text(encoding="utf-8", errors="replace")
     local_copy.unlink(missing_ok=True)
     outcome.previous = parse_active_skin(original)
-    if outcome.previous == skin_id:
-        # Already configured and enabled: confirm it is really loaded instead of
-        # restarting Kodi for nothing.
+    has_default_attr = bool(re.search(
+        r'<setting\s+id="lookandfeel\.skin"[^>]*default="true"', original))
+    if outcome.previous == skin_id and not has_default_attr:
+        # Already configured (without default="true") and enabled: confirm it is
+        # really loaded instead of rewriting settings for nothing.
         outcome.detail = (f"{skin_id} is already the configured skin; checking that "
                           "Kodi has it loaded.")
         ok, note = verify_skin_active(client, 0, skin_id)
@@ -1723,6 +1859,7 @@ def activate_skin(client, skin_id: str, *, backup_dir: Path,
         outcome.log_note = note
         outcome.detail += " " + note
         if ok:
+            start_kodi(client)
             return outcome
         if not rollback:
             outcome.error = note
@@ -1737,6 +1874,10 @@ def activate_skin(client, skin_id: str, *, backup_dir: Path,
         outcome.error = write_message
         outcome.detail = write_message
         return outcome
+    # Archive the old log while Kodi is stopped so the new launch starts at byte 0;
+    # keep prev_head as a fallback for log rotation even when the new log >= old size.
+    prev_head = client.shell(f"head -n 1 {kp.log} 2>/dev/null", timeout=15).stdout.strip()
+    client.shell(f"mv -f {kp.log} {kp.home}/temp/kodi.old.log 2>/dev/null", timeout=15)
     offset = log_size(client)
     started, start_message = start_kodi(client)
     if not started:
@@ -1745,18 +1886,36 @@ def activate_skin(client, skin_id: str, *, backup_dir: Path,
         return outcome
     verified = False
     note = ""
+    wrong_skin_polls = 0
     deadline = time.time() + wait_seconds
     while time.time() < deadline:
         time.sleep(6.0)
         current = log_size(client)
         if current < offset:      # Kodi rotated kodi.log when it started
             offset = 0
-        ok, note = verify_skin_active(client, offset, skin_id)
-        if ok:
+        elif offset > 0 and prev_head:
+            new_head = client.shell(
+                f"head -n 1 {kp.log} 2>/dev/null", timeout=15).stdout.strip()
+            if new_head and new_head != prev_head:
+                offset = 0
+        chunk = log_since(client, offset)
+        report = parse_skin_load(chunk)
+        if report.failure:
+            note = report.summary()
+            break
+        if report.skin_id == skin_id and report.loaded:
+            note = report.summary()
             verified = True
             break
-        if "problem" in note:
-            break
+        if report.skin_id != skin_id:
+            note = (f"Kodi reports '{report.skin_id or 'no skin'}' instead of "
+                    f"'{skin_id}'. {report.summary()}")
+            if report.skin_id and report.loaded:
+                wrong_skin_polls += 1
+                if wrong_skin_polls >= 2:
+                    break
+        else:
+            note = report.summary()
         if offset == 0 and current:
             # Keep the window small: only the newest lines are re-read.
             offset = max(0, current - 262144)
