@@ -618,14 +618,26 @@ class Controller:
         "org.xbmc.kodi",
         "org.smarttube.stable",
         "com.teamsmart.videomanager.tv",
+        "com.liskovsoft.smarttubetv",
+        "com.liskovsoft.smarttubetv.beta",
         "org.courville.nova",
         "org.videolan.vlc",
         "org.jellyfin.androidtv",
+        "io.github.visnkmr.bapl",
+        "com.ixolit.ipvanish",
+        "com.ipvanish.vpn",
+        "link.unlinked",
+        "com.apktime.apktime",
+        "flix.com.vision",
+        "com.player.bear",
+        "com.community.mbox.tv",
+        "com.booking.okrtravel",
     })
     _STORE_INSTALLERS = frozenset({
         "com.amazon.venezia",
         "com.amazon.ftv.appstore",
         "com.amazon.device.software.ota",
+        "com.amazon.tv.settings.v2",
         "com.android.vending",
     })
 
@@ -634,6 +646,8 @@ class Controller:
         results: List[PackageInfo] = []
         for pkg in self.current_packages():
             if pkg.is_system or pkg.uninstalled_for_user:
+                continue
+            if pkg.name.startswith("com.amazon.tv.") and ".overlay." in pkg.name:
                 continue
             if include_all_user:
                 results.append(pkg)

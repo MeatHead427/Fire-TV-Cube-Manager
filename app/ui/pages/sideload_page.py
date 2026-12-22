@@ -168,7 +168,7 @@ class SideloadPage(BasePage):
         def work():
             results: Dict[str, streaming.Resolution] = {}
             for entry in entries:
-                if entry.resolution in ("kodi_mirror", "html_asset"):
+                if entry.resolution in streaming.RESOLVABLE_STRATEGIES:
                     results[entry.key] = streaming.resolve_latest(
                         entry, abis,
                         installed_version=str(prior.get(entry.key, {}).get("version", "")))
@@ -372,11 +372,14 @@ class SideloadPage(BasePage):
             store[name] = button
             return button
 
-        can_download = entry.resolution in ("kodi_mirror", "html_asset")
-        add(buttons_row1, "install", "INSTALL", lambda e=entry: self.on_install(e),
-            enabled=not installed and can_download, style="Accent.TButton")
-        add(buttons_row1, "update", "UPDATE", lambda e=entry: self.on_install(e, update=True),
-            enabled=bool(installed) and can_download)
+        can_download = entry.resolution in streaming.RESOLVABLE_STRATEGIES
+        is_manual = entry.resolution == "manual"
+        add(buttons_row1, "install", "INSTALL",
+            (lambda e=entry: self.on_custom_apk_for(e)) if is_manual else (lambda e=entry: self.on_install(e)),
+            enabled=not installed and (can_download or is_manual), style="Accent.TButton")
+        add(buttons_row1, "update", "UPDATE",
+            (lambda e=entry: self.on_custom_apk_for(e)) if is_manual else (lambda e=entry: self.on_install(e, update=True)),
+            enabled=bool(installed) and (can_download or is_manual))
         add(buttons_row1, "store", "OPEN STORE", lambda e=entry: self.on_open_store(e),
             enabled=not installed and entry.resolution == "appstore", style="TButton")
         add(buttons_row1, "open", "OPEN", lambda e=entry: self.on_open(e),
@@ -685,13 +688,21 @@ class SideloadPage(BasePage):
         KodiManagerDialog(self, self.app, entry)
 
     # ------------------------------------------------------------- custom package
-    def on_custom_apk(self) -> None:
+    def on_custom_apk_for(self, entry: streaming.AppEntry) -> None:
+        self.on_custom_apk(expected_entry=entry)
+
+    def on_custom_apk(self, expected_entry: Optional[streaming.AppEntry] = None) -> None:
         adb = self.controller.adb
         if not adb.serial:
             show_info(self, self.theme, "Not connected", "Connect first.")
             return
+        title = (
+            f"Select APK for {expected_entry.name} ({expected_entry.package})"
+            if expected_entry is not None
+            else "Select an APK to inspect"
+        )
         chosen = filedialog.askopenfilename(
-            parent=self, title="Select an APK to inspect",
+            parent=self, title=title,
             filetypes=[("Android package", "*.apk"), ("All files", "*.*")])
         if not chosen:
             return
@@ -705,10 +716,28 @@ class SideloadPage(BasePage):
             info = inspect_apk(path)
             permissions = streaming.declared_permissions(path)
             problems = list(info.compatibility_issues(api, abis))
+            if expected_entry is not None:
+                accepted = {expected_entry.package, *expected_entry.package_aliases} - {""}
+                if info.package and accepted and info.package not in accepted:
+                    problems.insert(
+                        0,
+                        f"Selected APK is '{info.package}', expected '{expected_entry.package}'."
+                    )
             return api, info, permissions, problems
 
         def inspect_done(payload) -> None:
             api, info, permissions, problems = payload
+            if expected_entry is not None:
+                accepted = {expected_entry.package, *expected_entry.package_aliases} - {""}
+                if info.package and accepted and info.package not in accepted:
+                    show_error(
+                        self, self.theme, "Wrong application APK",
+                        f"Selected APK is '{info.package}', not '{expected_entry.name}' ({expected_entry.package}).",
+                    )
+                    self._write_log(
+                        f"{expected_entry.name}: rejected {path.name} (package {info.package})."
+                    )
+                    return
             lines = [
                 f"File:          {path}",
                 f"Package:       {info.package or 'not readable'}",

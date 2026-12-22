@@ -125,10 +125,13 @@ class DashboardPage(BasePage):
         btn_row_2.pack(fill="x", pady=(theme.px(8), 0))
         self.btn_refresh = ttk.Button(btn_row_2, text="REFRESH", style="TButton",
                                       command=self.app.ui_refresh_all)
+        self.btn_check_sl_updates = ttk.Button(
+            btn_row_2, text="CHECK SIDELOADED UPDATES", style="TButton",
+            command=self._open_sideload_updates)
         self.btn_dev_guide = ttk.Button(
             btn_row_2, text="DEVELOPER MODE GUIDE", style="Ghost.TButton",
             command=self._show_dev_mode_guide)
-        for button in (self.btn_refresh, self.btn_dev_guide):
+        for button in (self.btn_refresh, self.btn_check_sl_updates, self.btn_dev_guide):
             button.pack(side="left", padx=(0, theme.px(8)))
 
         self.adb_label = tk.Label(self.conn_card.body, text="", bg=COLORS["surface"],
@@ -279,6 +282,22 @@ class DashboardPage(BasePage):
             "How to Enable Developer Mode (Fire TV Cube & Fire TV Stick)",
             DEVELOPER_MODE_GUIDE,
         )
+
+    def _open_sideload_updates(self) -> None:
+        self.app.show_page("stremio")
+        page = self.app._pages.get("stremio")
+        if page is None or not hasattr(page, "check_sideloaded_updates"):
+            return
+        if self.controller.inventory is not None and self.controller.adb.serial:
+            page.check_sideloaded_updates()
+        else:
+            show_info(
+                self, self.theme, "Scan device first",
+                "Connect to your Fire TV Stick or Fire TV Cube and press SCAN DEVICE "
+                "before checking for sideloaded app updates.",
+                detail="Update checks only run when you click CHECK FOR UPDATES, "
+                       "and updates are applied one app at a time.",
+            )
     def _on_quick_preset_changed(self, _event=None) -> None:
         preset = cleaner.get_preset(self.quick_clean_var.get())
         self.quick_clean_desc.configure(text=preset.description)

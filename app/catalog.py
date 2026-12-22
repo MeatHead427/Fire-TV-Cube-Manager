@@ -189,6 +189,24 @@ KNOWN_USER_APPS.update({
     "com.sling": _third("Sling TV", "Media & Streaming", LOW),
     "com.siriusxm.firetv": _third("SiriusXM", "Media & Streaming", LOW),
     "org.xbmc.kodi": _third("Kodi", "Media & Streaming", LOW),
+    "com.stremio.one": _third("Stremio", "Media & Streaming", LOW),
+    "org.videolan.vlc": _third("VLC for Android", "Media & Streaming", LOW),
+    "org.courville.nova": _third("NOVA Video Player", "Media & Streaming", LOW),
+    "org.jellyfin.androidtv": _third("Jellyfin", "Media & Streaming", LOW),
+    "com.liskovsoft.smarttubetv": _third("SmartTube", "Media & Streaming", LOW),
+    "com.liskovsoft.smarttubetv.beta": _third("SmartTube Beta", "Media & Streaming", LOW),
+    "com.esaba.downloader": _third("Downloader", "Sideloading & Tools", LOW),
+    "io.github.visnkmr.bapl": _third(
+        "Background Apps and Process List", "Utilities", LOW,
+        "Lists and stops running background apps on Fire TV."),
+    "com.ixolit.ipvanish": _third("IPVanish VPN", "Network & VPN", LOW),
+    "com.ipvanish.vpn": _third("IPVanish VPN", "Network & VPN", LOW),
+    "link.unlinked": _third("Unlinked", "Sideloading & Tools", LOW),
+    "com.apktime.apktime": _third("APKTime", "Sideloading & Tools", LOW),
+    "flix.com.vision": _third("FLIX VISION", "Media & Streaming", LOW),
+    "com.player.bear": _third("Fluid Video Player", "Media & Streaming", LOW),
+    "com.community.mbox.tv": _third("MovieBoxTV", "Media & Streaming", LOW),
+    "com.booking.okrtravel": _third("CinePlus", "Media & Streaming", LOW),
 })
 
 #: Categories whose packages must never be removed in bulk.

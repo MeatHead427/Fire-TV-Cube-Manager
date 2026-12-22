@@ -14,13 +14,38 @@ inspect, manage, organise and safely clean it up — without typing ADB commands
 **Project Developer:** Kenneth S. ([MeatHead427](https://github.com/MeatHead427))  
 **GitHub Handle:** [MeatHead427](https://github.com/MeatHead427)  
 **Support / Donate:** [Ko-fi (meathead427)](https://ko-fi.com/meathead427)  
-**Version:** 1.7.3 (Custom Firestick-on-Fire App & Desktop Icon)  
+**Version:** 1.7.4 (Firestick 0X6G Sideloaded Apps & Manual One-at-a-Time Update Check)  
 **License:** [MIT](LICENSE) — open source and free to fork, modify, and contribute  
 **Built for:** Windows 10 / 11 · Python 3.10+ (stdlib only) · ADB (Android SDK Platform Tools)
 
 ---
 
-## 0.0 What is new in 1.7.3 — Custom Firestick-on-Fire Icon
+## 0.0 What is new in 1.7.4 — Firestick Sideloaded Apps & Manual Update Check
+
+Adds the sideloaded apps discovered on the connected **Fire TV Stick 4K Max 2nd Gen**
+(`AFTKRT`, Fire OS 8.1.8.6) and introduces a strictly manual, one-at-a-time update
+workflow:
+
+* **8 new catalog entries (Catalog v4, 19 apps total):** **Background Apps and Process
+  List** (`github_release` live check), **IPVanish VPN** (`direct_apk`, supporting both
+  `com.ixolit.ipvanish` and `com.ipvanish.vpn`), **Unlinked**, **APKTime** (noted as
+  upstream-retired), **FLIX VISION**, **Fluid Video Player**, **MovieBoxTV**, and
+  **CinePlus**, with real friendly names across **Installed Apps**, **Manage Sideloaded**,
+  **Dashboard**, and **TV Optimizer**.
+* **Manual `CHECK FOR UPDATES` button:** Available in **Manage Sideloaded** (and linked
+  right next to **`REFRESH`** on the **Dashboard** as **`CHECK SIDELOADED UPDATES`**).
+  Scanning never checks or installs updates automatically.
+* **One-at-a-time `UPDATE SELECTED APP`:** Updates strictly the single selected app after
+  explicit confirmation — pulling from official sources (`kodi_mirror`, `github_release`,
+  `html_asset` with GitHub API fallback, `direct_apk`) or letting you pick a validated
+  local `.apk` / `.xapk` / `.apkm` / `.apks` file for manual-only apps.
+* **Fire OS 8 cleanup:** Filters out `com.amazon.tv.*.overlay.*` localisation overlays
+  from **Manage Sideloaded**, and fixes two bugs in `stremio_page.py` (`package_aliases`
+  lookup and `streaming.download`).
+
+---
+
+## 0.0a What was new in 1.7.3 — Custom Firestick-on-Fire Icon
 
 Replaces the default executable/window icon across the entire application with a custom
 **Firestick on fire** icon:
@@ -313,7 +338,7 @@ Full details, including the honest limits, are in
 ## 1. Installation & Running
 
 ### Option A — Windows Installer (Recommended)
-1. Download **`Fire-TV-Cube-Manager-v1.7.3-Windows-Installer.zip`** from the
+1. Download **`Fire-TV-Cube-Manager-v1.7.4-Windows-Installer.zip`** from the
    [Releases page](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases).
 2. Extract the archive and double-click **`Install.cmd`**.
 3. The installer copies the app to `%LOCALAPPDATA%\Programs\Fire TV Cube Manager`,
@@ -322,7 +347,7 @@ Full details, including the honest limits, are in
    Platform Tools (`adb.exe`) if ADB is not already installed.
 
 ### Option B — Portable Single-File Executable
-1. Download **`Fire-TV-Cube-Manager-v1.7.3-Windows-Portable.exe`** from
+1. Download **`Fire-TV-Cube-Manager-v1.7.4-Windows-Portable.exe`** from
    [Releases](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases).
 2. Double-click it to run directly with zero installation.
 

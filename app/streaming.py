@@ -47,11 +47,13 @@ STATUS_LABELS = {
 
 CATALOG_FILE = paths.ROOT / "catalog" / "streaming-apps.json"
 #: 2 = ten applications (1.3.0); 3 = eleven applications (1.6.1, NOVA Video
-#: Player).  A saved file from an older install is upgraded in place: existing
-#: entries keep any local edits, and new entries are appended.
-CATALOG_VERSION = 3
+#: Player); 4 = nineteen applications (1.7.4, sideloaded apps discovered on
+#: Fire TV Stick 4K Max 2nd Gen).  A saved file from an older install is
+#: upgraded in place: existing entries keep any local edits, and new entries
+#: are appended.
+CATALOG_VERSION = 4
 
-USER_AGENT = "FireTVCubeManager/1.3 (+official-sources)"
+USER_AGENT = "FireTVCubeManager/1.7 (+official-sources)"
 
 #: Hosts this module may read. Everything else is refused, so a catalog entry
 #: cannot be pointed at an arbitrary server without editing this list.
@@ -62,10 +64,15 @@ ALLOWED_HOSTS = (
     "pluto.tv", "www.pluto.tv",
     "plex.tv", "www.plex.tv",
     "get.videolan.org",
-    "github.com", "objects.githubusercontent.com",
+    "github.com", "api.github.com", "objects.githubusercontent.com",
     "repo.jellyfin.org",
     "f-droid.org",
+    "ipvanish.com", "www.ipvanish.com",
+    "unlinked.link",
 )
+
+#: Resolution strategies that can check a remote source for updates/APKs.
+RESOLVABLE_STRATEGIES = ("kodi_mirror", "html_asset", "github_release", "direct_apk")
 
 
 def http_text(url: str, timeout: float = 30) -> str:
@@ -78,6 +85,21 @@ def http_text(url: str, timeout: float = 30) -> str:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.read().decode("utf-8", "replace")
+
+
+def http_head(url: str, timeout: float = 20) -> Tuple[int, Dict[str, str]]:
+    """Send an HTTPS HEAD request to an allow-listed host and return headers."""
+    from urllib.parse import urlparse
+
+    host = (urlparse(url).hostname or "").lower()
+    if not url.lower().startswith("https://") or host not in ALLOWED_HOSTS:
+        raise ValueError(f"Refusing to read an unapproved URL: {url}")
+    request = urllib.request.Request(
+        url, method="HEAD", headers={"User-Agent": USER_AGENT}
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        headers = {str(k).lower(): str(v) for k, v in response.headers.items()}
+        return int(getattr(response, "status", 200)), headers
 
 
 # ---------------------------------------------------------------------- entries
@@ -590,6 +612,219 @@ DEFAULTS: List[Dict[str, object]] = [
             "only configuration.",
         ],
     },
+    {
+        "key": "bapl",
+        "name": "Background Apps and Process List",
+        "package": "io.github.visnkmr.bapl",
+        "tagline": "Quickly list and force-stop running background apps on Fire TV",
+        "description": (
+            "Open-source utility for Fire TV and Android TV that lists active "
+            "background apps so you can jump straight to each app's system info "
+            "screen and force-stop it to free memory."),
+        "content": ["Utilities", "Background apps", "RAM cleanup"],
+        "vendor": "Vishnu N K (visnkmr)",
+        "resolution": "github_release",
+        "source_url": "https://github.com/visnkmr/backgroundappslist/releases",
+        "source_label": "GitHub releases (visnkmr/backgroundappslist official)",
+        "checked": "2026-12-22",
+        "supports_addons": False,
+        "supports_skins": False,
+        "supports_settings": True,
+        "addon_kind": "",
+        "account": "none",
+        "package_aliases": ["io.github.visnkmr.bapl"],
+        "notes": [
+            "Official release APK is published on GitHub Releases as app-release.apk; "
+            "tag numbers match Android versionCode.",
+            "Discovered on Fire TV Stick 4K Max (2nd Gen).",
+        ],
+    },
+    {
+        "key": "ipvanish",
+        "name": "IPVanish VPN",
+        "package": "com.ixolit.ipvanish",
+        "tagline": "VPN client for encrypted Fire TV streaming",
+        "description": (
+            "Official IPVanish Android TV / Fire TV VPN application. The manager "
+            "auto-whitelists it during RAM/buffering cleanups so your tunnel stays "
+            "active."),
+        "content": ["VPN", "Privacy", "Network security"],
+        "vendor": "IPVanish",
+        "resolution": "direct_apk",
+        "source_url": "https://www.ipvanish.com/software/android/IPVanishTV.apk",
+        "source_label": "ipvanish.com official Android TV / Fire TV APK",
+        "checked": "2026-12-22",
+        "supports_addons": False,
+        "supports_skins": False,
+        "supports_settings": True,
+        "addon_kind": "",
+        "account": "required",
+        "package_aliases": ["com.ixolit.ipvanish", "com.ipvanish.vpn"],
+        "notes": [
+            "Official direct APK hosted at ipvanish.com; sign-in happens on the TV.",
+            "Both package IDs (com.ixolit.ipvanish and com.ipvanish.vpn) are recognized.",
+            "Discovered on Fire TV Stick 4K Max (2nd Gen).",
+        ],
+    },
+    {
+        "key": "unlinked",
+        "name": "Unlinked",
+        "package": "link.unlinked",
+        "tagline": "Code-based sideloading app library manager",
+        "description": (
+            "Unlinked hosts community app libraries accessible by short code. "
+            "Because no static official APK feed is published, install or update it "
+            "manually with a local APK file."),
+        "content": ["Sideloading", "App libraries"],
+        "vendor": "Unlinked",
+        "resolution": "manual",
+        "source_url": "https://unlinked.link/",
+        "source_label": "unlinked.link (install or update from local APK file)",
+        "checked": "2026-12-22",
+        "supports_addons": False,
+        "supports_skins": False,
+        "supports_settings": True,
+        "addon_kind": "",
+        "account": "none",
+        "package_aliases": ["link.unlinked"],
+        "notes": [
+            "No automated APK feed is exposed on unlinked.link; supply a local APK "
+            "file to install or update.",
+            "Discovered on Fire TV Stick 4K Max (2nd Gen).",
+        ],
+    },
+    {
+        "key": "apktime",
+        "name": "APKTime",
+        "package": "com.apktime.apktime",
+        "tagline": "Legacy third-party APK catalog (upstream project retired)",
+        "description": (
+            "APKTime was a popular third-party APK directory for Fire TV. The "
+            "upstream project has officially closed, so this entry supports "
+            "managing, backing up, or manually updating an existing install."),
+        "content": ["Sideloading", "App catalog"],
+        "vendor": "APKTime",
+        "resolution": "manual",
+        "source_url": "manual://install-from-file",
+        "source_label": "Local APK file (upstream APKTime project retired)",
+        "checked": "2026-12-22",
+        "supports_addons": False,
+        "supports_skins": False,
+        "supports_settings": False,
+        "addon_kind": "",
+        "account": "none",
+        "package_aliases": ["com.apktime.apktime"],
+        "notes": [
+            "Upstream APKTime has shut down; exercise caution with unofficial mirrors.",
+            "You can back up, disable, uninstall, or supply your own APK file here.",
+            "Discovered on Fire TV Stick 4K Max (2nd Gen).",
+        ],
+    },
+    {
+        "key": "flixvision",
+        "name": "FLIX VISION",
+        "package": "flix.com.vision",
+        "tagline": "Third-party movies and TV streaming catalog",
+        "description": (
+            "FLIX VISION is a sideloaded streaming app for Fire TV. Supply a "
+            "verified local APK file to install or update it one app at a time."),
+        "content": ["Movies", "TV series", "Streaming"],
+        "vendor": "Flix Vision",
+        "resolution": "manual",
+        "source_url": "manual://install-from-file",
+        "source_label": "Local APK file (supply verified APK to install/update)",
+        "checked": "2026-12-22",
+        "supports_addons": False,
+        "supports_skins": False,
+        "supports_settings": True,
+        "addon_kind": "",
+        "account": "none",
+        "package_aliases": ["flix.com.vision"],
+        "notes": [
+            "Distributed outside official app stores; updates are applied manually "
+            "from a local APK you supply.",
+            "Discovered on Fire TV Stick 4K Max (2nd Gen).",
+        ],
+    },
+    {
+        "key": "fluidplayer",
+        "name": "Fluid Video Player",
+        "package": "com.player.bear",
+        "tagline": "Lightweight external video player for Fire TV streams",
+        "description": (
+            "Fluid Video Player (package com.player.bear) handles local media and "
+            "acts as an external video player for streaming apps on Fire TV."),
+        "content": ["Local video", "External player", "Subtitles"],
+        "vendor": "Fluid Video Player",
+        "resolution": "manual",
+        "source_url": "manual://install-from-file",
+        "source_label": "Local APK file (supply verified APK to install/update)",
+        "checked": "2026-12-22",
+        "supports_addons": False,
+        "supports_skins": False,
+        "supports_settings": True,
+        "addon_kind": "",
+        "account": "none",
+        "package_aliases": ["com.player.bear"],
+        "notes": [
+            "No official automated APK feed is published; update manually using a "
+            "local APK file.",
+            "Discovered on Fire TV Stick 4K Max (2nd Gen).",
+        ],
+    },
+    {
+        "key": "movieboxtv",
+        "name": "MovieBoxTV",
+        "package": "com.community.mbox.tv",
+        "tagline": "TV-optimized movies and series streaming app",
+        "description": (
+            "MovieBoxTV is a remote-friendly Android TV streaming build. Supply a "
+            "verified local APK file to install or update it one app at a time."),
+        "content": ["Movies", "TV series", "Streaming"],
+        "vendor": "MovieBoxTV",
+        "resolution": "manual",
+        "source_url": "manual://install-from-file",
+        "source_label": "Local APK file (supply verified APK to install/update)",
+        "checked": "2026-12-22",
+        "supports_addons": False,
+        "supports_skins": False,
+        "supports_settings": True,
+        "addon_kind": "",
+        "account": "optional",
+        "package_aliases": ["com.community.mbox.tv"],
+        "notes": [
+            "Distributed outside official app stores; updates are applied manually "
+            "from a local APK you supply.",
+            "Discovered on Fire TV Stick 4K Max (2nd Gen).",
+        ],
+    },
+    {
+        "key": "cineplus",
+        "name": "CinePlus",
+        "package": "com.booking.okrtravel",
+        "tagline": "Sideloaded movies and TV streaming app",
+        "description": (
+            "CinePlus (package com.booking.okrtravel) is a sideloaded media "
+            "streaming app. Supply a verified local APK file to install or update "
+            "it one app at a time."),
+        "content": ["Movies", "TV series", "Streaming"],
+        "vendor": "CinePlus",
+        "resolution": "manual",
+        "source_url": "manual://install-from-file",
+        "source_label": "Local APK file (supply verified APK to install/update)",
+        "checked": "2026-12-22",
+        "supports_addons": False,
+        "supports_skins": False,
+        "supports_settings": True,
+        "addon_kind": "",
+        "account": "none",
+        "package_aliases": ["com.booking.okrtravel"],
+        "notes": [
+            "Distributed outside official app stores; updates are applied manually "
+            "from a local APK you supply.",
+            "Discovered on Fire TV Stick 4K Max (2nd Gen).",
+        ],
+    },
 ]
 
 
@@ -614,6 +849,10 @@ KNOWN_CAPS: Dict[str, Dict[str, bool]] = {
                  "supports_subtitles": True},
     "nova": {"supports_local_media": True, "supports_downloads": True,
              "supports_subtitles": True},
+    "flixvision": {"supports_subtitles": True},
+    "fluidplayer": {"supports_local_media": True, "supports_subtitles": True},
+    "movieboxtv": {"supports_subtitles": True},
+    "cineplus": {"supports_subtitles": True},
 }
 
 CAPABILITY_LABELS = {
@@ -735,6 +974,8 @@ def status_for(entry: AppEntry, installed_version: Optional[str],
         return GREEN, f"Installed and verified ({installed_version})"
     if entry.resolution == "appstore":
         return BLUE, "Not installed; available from the Fire TV Appstore"
+    if entry.resolution == "manual":
+        return BLUE, "Not installed; install from local APK file"
     return BLUE, "Not installed; official download available"
 
 
@@ -820,9 +1061,87 @@ def pick_apk(links: Sequence[Tuple[str, str, str]],
     return pool[0]
 
 
+def _github_api_url(source_url: str) -> str:
+    """Convert a GitHub releases page URL into its REST API latest-release URL."""
+    url = (source_url or "").strip()
+    if "api.github.com/repos/" in url.lower():
+        return url
+    match = re.match(
+        r"^https://github\.com/([^/]+)/([^/]+)(?:/releases.*)?$",
+        url,
+        re.IGNORECASE,
+    )
+    if match:
+        owner, repo = match.group(1), match.group(2)
+        return f"https://api.github.com/repos/{owner}/{repo}/releases/latest"
+    return url
+
+
+def _normalize_tag_version(tag: str) -> str:
+    """Strip leading 'v' from GitHub tags like 'v6.6.16' -> '6.6.16'."""
+    cleaned = (tag or "").strip()
+    if len(cleaned) > 1 and cleaned[0] in ("v", "V") and cleaned[1].isdigit():
+        return cleaned[1:]
+    return cleaned
+
+
+def _resolve_github_release(
+    api_url: str,
+    abis: Sequence[str],
+    fetch: Callable[[str], str],
+) -> Resolution:
+    """Resolve the newest compatible APK from a GitHub releases/latest API call."""
+    try:
+        raw = fetch(api_url)
+    except (urllib.error.URLError, ValueError, OSError) as exc:
+        return Resolution(
+            kind="GitHub release",
+            reason=f"Could not read the GitHub releases API ({exc}).",
+        )
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        return Resolution(
+            kind="GitHub release",
+            reason=f"Unexpected response from GitHub releases API ({exc}).",
+        )
+    tag = _normalize_tag_version(str(data.get("tag_name") or ""))
+    assets = [
+        asset for asset in (data.get("assets") or [])
+        if isinstance(asset, dict)
+        and str(asset.get("name") or "").lower().endswith(".apk")
+        and str(asset.get("browser_download_url") or "").lower().startswith("https://")
+    ]
+    if not assets:
+        return Resolution(
+            kind="GitHub release",
+            reason="The latest GitHub release has no downloadable APK asset.",
+        )
+    non_debug = [
+        a for a in assets if "debug" not in str(a.get("name") or "").lower()
+    ]
+    pool = non_debug or assets
+    links: List[Tuple[str, str, str]] = []
+    for asset in pool:
+        name = str(asset.get("name") or "")
+        url = str(asset.get("browser_download_url") or "")
+        ver_match = _VERSION_IN_NAME.search(name)
+        ver = ver_match.group(0) if ver_match else tag
+        links.append((url, name, ver))
+    chosen = pick_apk(links, abis)
+    if chosen is None:
+        wanted = wanted_arches(abis)
+        abi_matches = [item for item in links if _arch_of(item[1]) in wanted]
+        chosen = (abi_matches or links)[0]
+    url, filename, version = chosen
+    return Resolution(True, "GitHub release", version or tag, url, filename)
+
+
 def resolve_latest(entry: AppEntry, abis: Sequence[str],
                    fetch: Optional[Callable[[str], str]] = None,
-                   installed_version: str = "") -> Resolution:
+                   installed_version: str = "",
+                   head_fn: Optional[Callable[[str], Tuple[int, Dict[str, str]]]] = None,
+                   ) -> Resolution:
     """Work out the newest compatible package for one catalog entry."""
     fetch = fetch or http_text
     if entry.resolution == "kodi_mirror":
@@ -835,14 +1154,25 @@ def resolve_latest(entry: AppEntry, abis: Sequence[str],
                           assessment.release.url, assessment.release.filename,
                           note=assessment.note)
 
+    if entry.resolution == "github_release":
+        return _resolve_github_release(_github_api_url(entry.source_url), abis, fetch)
+
     if entry.resolution == "html_asset":
         try:
             html = fetch(entry.source_url)
         except (urllib.error.URLError, ValueError, OSError) as exc:
+            if entry.source_url.lower().startswith("https://github.com/"):
+                return _resolve_github_release(
+                    _github_api_url(entry.source_url), abis, fetch
+                )
             return Resolution(kind="official page",
                               reason=f"The official page could not be read ({exc}).")
         links = parse_apk_links(html, entry.source_url)
         if not links:
+            if entry.source_url.lower().startswith("https://github.com/"):
+                return _resolve_github_release(
+                    _github_api_url(entry.source_url), abis, fetch
+                )
             return Resolution(
                 kind="official page",
                 reason=("The official page did not expose a direct APK link, so no "
@@ -857,6 +1187,31 @@ def resolve_latest(entry: AppEntry, abis: Sequence[str],
         url, filename, version = chosen
         return Resolution(True, "official page", version, url, filename)
 
+    if entry.resolution == "direct_apk":
+        head = head_fn or http_head
+        try:
+            status, headers = head(entry.source_url)
+        except (urllib.error.URLError, ValueError, OSError) as exc:
+            return Resolution(
+                kind="official direct APK",
+                reason=f"Could not reach the official APK URL ({exc}).",
+            )
+        if not (200 <= status < 400):
+            return Resolution(
+                kind="official direct APK",
+                reason=f"Official APK URL returned HTTP {status}.",
+            )
+        from urllib.parse import urlparse
+
+        filename = Path(urlparse(entry.source_url).path).name or f"{entry.key}.apk"
+        length = headers.get("content-length", "")
+        size_note = f"{int(length) / 1e6:.1f} MB" if length.isdigit() else "size unknown"
+        last_mod = headers.get("last-modified", "")
+        note = f"Verified online ({size_note}" + (f", updated {last_mod}" if last_mod else "") + ")"
+        return Resolution(
+            True, "official direct APK", "latest", entry.source_url, filename, note=note
+        )
+
     if entry.resolution == "appstore":
         return Resolution(
             kind="app store",
@@ -864,8 +1219,11 @@ def resolve_latest(entry: AppEntry, abis: Sequence[str],
                     "Use OPEN STORE to jump to the listing on the television, or "
                     "supply an APK file and use INSTALL FROM FILE."))
 
-    return Resolution(kind="manual",
-                      reason="This application needs a package file you provide.")
+    return Resolution(
+        kind="manual",
+        reason=("No automated download feed is published for this app. Use "
+                "UPDATE SELECTED APP / INSTALL FROM FILE to supply a local APK."),
+    )
 
 
 def download(url: str, target: Path, timeout: float = 600) -> Tuple[bool, str]:
@@ -1283,6 +1641,167 @@ def plan_setup(entry: AppEntry, installed: str = "", latest: str = "",
         plan.warnings.append("Sign-in is required on the television first.")
     plan.steps = plan.steps[:12]
     return plan
+
+
+# ------------------------------------------------ manual sideload update check
+@dataclass
+class SideloadUpdateStatus:
+    """Result of manually checking whether one installed sideloaded app has an update."""
+
+    package: str
+    label: str
+    installed_version: str
+    installed_code: Optional[int]
+    latest_version: str = ""
+    state: str = "manual"   # update_available | up_to_date | direct_available | manual | error
+    entry_key: str = ""
+    can_download: bool = False
+    resolution: Optional[Resolution] = None
+    detail: str = ""
+
+    @property
+    def status_text(self) -> str:
+        if self.state == "update_available":
+            if self.latest_version.isdigit() and self.installed_code:
+                return f"Update: build {self.installed_code} \u2192 {self.latest_version}"
+            cur = self.installed_version or "?"
+            return f"Update: {cur} \u2192 {self.latest_version}"
+        if self.state == "up_to_date":
+            return f"Up to date ({self.installed_version or self.latest_version})"
+        if self.state == "direct_available":
+            return "Official APK ready"
+        if self.state == "error":
+            return "Check failed"
+        return "Manual APK update"
+
+
+def find_catalog_entry(
+    entries: Sequence[AppEntry], package: str
+) -> Optional[AppEntry]:
+    """Find the catalog entry whose package id or alias matches ``package``."""
+    target = (package or "").strip()
+    if not target:
+        return None
+    for entry in entries:
+        if entry.package == target or target in (entry.package_aliases or ()):
+            return entry
+    return None
+
+
+def is_newer_version(
+    latest: str,
+    installed_version: str,
+    installed_code: Optional[int] = None,
+) -> bool:
+    """Return True if ``latest`` is strictly newer than the installed build."""
+    lat = _normalize_tag_version(latest)
+    if not lat or lat == "latest":
+        return False
+    if lat.isdigit() and installed_code and int(installed_code) > 0:
+        return int(lat) > int(installed_code)
+    lat_clean = re.sub(r"[A-Za-z]+$", "", lat)
+    inst_clean = re.sub(r"[A-Za-z]+$", "", (installed_version or "").strip())
+    if not re.match(r"^\d+(?:\.\d+)*$", lat_clean):
+        return False
+    if not re.match(r"^\d+(?:\.\d+)*$", inst_clean):
+        return False
+    return kodi.compare_versions(lat_clean, inst_clean) > 0
+
+
+def check_sideloaded_updates(
+    packages: Sequence[object],
+    abis: Sequence[str],
+    entries: Optional[Sequence[AppEntry]] = None,
+    fetch: Optional[Callable[[str], str]] = None,
+    head_fn: Optional[Callable[[str], Tuple[int, Dict[str, str]]]] = None,
+    progress: Optional[Callable[[str], None]] = None,
+) -> Dict[str, SideloadUpdateStatus]:
+    """Check official sources for updates to installed sideloaded apps.
+
+    Read-only and strictly manual: never downloads APKs and never modifies the
+    device. Callers decide whether to update one app at a time.
+    """
+    catalog_entries = list(entries) if entries is not None else load_catalog()[0]
+    results: Dict[str, SideloadUpdateStatus] = {}
+    for pkg in packages:
+        pkg_name = str(getattr(pkg, "name", "") or "").strip()
+        if not pkg_name:
+            continue
+        label = str(getattr(pkg, "display_label", "") or getattr(pkg, "label", "") or pkg_name)
+        installed_ver = str(getattr(pkg, "version_name", "") or "")
+        raw_code = getattr(pkg, "version_code", None)
+        installed_code = int(raw_code) if isinstance(raw_code, int) else None
+        if progress:
+            progress(f"Checking {label}\u2026")
+        entry = find_catalog_entry(catalog_entries, pkg_name)
+        if entry is None or entry.resolution not in RESOLVABLE_STRATEGIES:
+            detail = (
+                entry.source_label
+                if entry is not None and entry.source_label
+                else "No official automated update feed; update manually from a local APK."
+            )
+            results[pkg_name] = SideloadUpdateStatus(
+                package=pkg_name,
+                label=label,
+                installed_version=installed_ver,
+                installed_code=installed_code,
+                state="manual",
+                entry_key=(entry.key if entry is not None else ""),
+                can_download=False,
+                detail=detail,
+            )
+            continue
+
+        res = resolve_latest(
+            entry,
+            abis,
+            fetch=fetch,
+            installed_version=installed_ver,
+            head_fn=head_fn,
+        )
+        if not res.ok:
+            results[pkg_name] = SideloadUpdateStatus(
+                package=pkg_name,
+                label=label,
+                installed_version=installed_ver,
+                installed_code=installed_code,
+                state="error",
+                entry_key=entry.key,
+                can_download=False,
+                resolution=res,
+                detail=res.reason,
+            )
+            continue
+
+        if entry.resolution == "direct_apk":
+            results[pkg_name] = SideloadUpdateStatus(
+                package=pkg_name,
+                label=label,
+                installed_version=installed_ver,
+                installed_code=installed_code,
+                latest_version="latest",
+                state="direct_available",
+                entry_key=entry.key,
+                can_download=True,
+                resolution=res,
+                detail=res.note or res.summary,
+            )
+            continue
+
+        newer = is_newer_version(res.version, installed_ver, installed_code)
+        results[pkg_name] = SideloadUpdateStatus(
+            package=pkg_name,
+            label=label,
+            installed_version=installed_ver,
+            installed_code=installed_code,
+            latest_version=res.version,
+            state="update_available" if newer else "up_to_date",
+            entry_key=entry.key,
+            can_download=True,
+            resolution=res,
+            detail=res.summary,
+        )
+    return results
 
 
 # --END--

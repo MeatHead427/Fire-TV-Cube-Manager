@@ -10,10 +10,11 @@ from __future__ import annotations
 import tkinter as tk
 import time
 from pathlib import Path
-from tkinter import ttk
+from tkinter import filedialog, ttk
 from typing import Dict, List, Optional
 
 from ... import kodi, paths, risk, streaming, stremio
+from ...apkmeta import inspect_apk
 from ...controller import Event
 from ...formatting import human_bytes
 from ..theme import COLORS
@@ -32,13 +33,14 @@ KODI_SKIN_COLUMNS = [
 ]
 
 SIDELOAD_COLUMNS = [
-    ("name", "Application", 190, "w"),
-    ("package", "Package", 220, "w"),
-    ("version", "Version", 95, "w"),
-    ("size", "Size", 80, "e"),
-    ("status", "Status", 90, "w"),
-    ("source", "Source", 160, "w"),
-    ("tools", "Special Tools", 125, "w"),
+    ("name", "Application", 170, "w"),
+    ("package", "Package", 195, "w"),
+    ("version", "Version", 85, "w"),
+    ("update", "Update Status", 155, "w"),
+    ("size", "Size", 70, "e"),
+    ("status", "Status", 75, "w"),
+    ("source", "Source", 130, "w"),
+    ("tools", "Special Tools", 110, "w"),
 ]
 
 FILTERS = ("ALL", "FREE", "PAID", "TORRENT", "UNKNOWN")
@@ -66,6 +68,8 @@ class StremioPage(BasePage):
         self.install = stremio.StremioInstall()
         self.last_backup: Optional[stremio.StremioBackup] = None
         self._busy = False
+        self._checking_updates = False
+        self._sideload_updates: Dict[str, streaming.SideloadUpdateStatus] = {}
         self._queued_kodi_skins: List[str] = []
         self._queued_app_updates: List[str] = []
         self._kodi_skins_data: List[Dict[str, object]] = kodi.preview_working_skins("omega")
@@ -112,6 +116,11 @@ class StremioPage(BasePage):
 
         ttk.Button(sl_bar, text="SCAN DEVICE", style="Accent.TButton",
                    command=self.app.ui_refresh_inventory).pack(side="left")
+        self.sl_check_updates_btn = ttk.Button(
+            sl_bar, text="CHECK FOR UPDATES", style="Success.TButton",
+            command=self.check_sideloaded_updates,
+        )
+        self.sl_check_updates_btn.pack(side="left", padx=(theme.px(8), 0))
         self.sideloaded_count_label = tk.Label(
             sl_bar,
             text="Connect and scan your Fire TV Cube to discover sideloaded apps.",
@@ -130,6 +139,13 @@ class StremioPage(BasePage):
         sl_actions.pack(fill="x", pady=(theme.px(8), 0))
         ttk.Button(sl_actions, text="LAUNCH APP", style="Accent.TButton",
                    command=self._sl_launch).pack(side="left")
+        self.sl_update_one_btn = ttk.Button(
+            sl_actions, text="UPDATE SELECTED APP", style="Success.TButton",
+            command=self._sl_update_selected,
+        )
+        self.sl_update_one_btn.pack(side="left", padx=(theme.px(6), 0))
+        ttk.Button(sl_actions, text="BACK UP APK", style="TButton",
+                   command=self._sl_backup_apk).pack(side="left", padx=(theme.px(6), 0))
         ttk.Button(sl_actions, text="FORCE STOP", style="TButton",
                    command=self._sl_force_stop).pack(side="left", padx=(theme.px(6), 0))
         self.sl_toggle_btn = ttk.Button(sl_actions, text="DISABLE / ENABLE",
@@ -138,25 +154,32 @@ class StremioPage(BasePage):
         self.sl_toggle_btn.pack(side="left", padx=(theme.px(6), 0))
         ttk.Button(sl_actions, text="UNINSTALL", style="Danger.TButton",
                    command=self._sl_uninstall).pack(side="left", padx=(theme.px(6), 0))
-        ttk.Button(sl_actions, text="BACK UP APK", style="TButton",
-                   command=self._sl_backup_apk).pack(side="left", padx=(theme.px(6), 0))
-        self.sl_whitelist_btn = ttk.Button(sl_actions, text="WHITELIST",
-                                           style="Ghost.TButton",
-                                           command=self._sl_toggle_whitelist)
-        self.sl_whitelist_btn.pack(side="left", padx=(theme.px(6), 0))
-        self.sl_pin_btn = ttk.Button(sl_actions, text="PIN TO DOCK",
-                                     style="Ghost.TButton",
-                                     command=self._sl_toggle_pin)
-        self.sl_pin_btn.pack(side="left", padx=(theme.px(6), 0))
-        self.sl_add_update_btn = ttk.Button(
-            sl_actions, text="+ ADD UPDATE TO QUEUE", style="TButton",
-            command=self._sl_toggle_app_update_queue,
-        )
-        self.sl_add_update_btn.pack(side="left", padx=(theme.px(6), 0))
         self.sl_kodi_btn = ttk.Button(sl_actions, text="OPEN KODI MANAGER",
                                       style="TButton",
                                       command=self._sl_open_kodi_manager)
         self.sl_kodi_btn.pack(side="right")
+
+        sl_actions2 = tk.Frame(sl_card.body, bg=COLORS["surface"])
+        sl_actions2.pack(fill="x", pady=(theme.px(6), 0))
+        self.sl_whitelist_btn = ttk.Button(sl_actions2, text="WHITELIST",
+                                           style="Ghost.TButton",
+                                           command=self._sl_toggle_whitelist)
+        self.sl_whitelist_btn.pack(side="left")
+        self.sl_pin_btn = ttk.Button(sl_actions2, text="PIN TO DOCK",
+                                     style="Ghost.TButton",
+                                     command=self._sl_toggle_pin)
+        self.sl_pin_btn.pack(side="left", padx=(theme.px(6), 0))
+        self.sl_add_update_btn = ttk.Button(
+            sl_actions2, text="+ ADD UPDATE TO QUEUE", style="TButton",
+            command=self._sl_toggle_app_update_queue,
+        )
+        self.sl_add_update_btn.pack(side="left", padx=(theme.px(6), 0))
+        self.sl_update_summary_label = tk.Label(
+            sl_actions2,
+            text="Updates are checked only when you click CHECK FOR UPDATES.",
+            bg=COLORS["surface"], fg=COLORS["text_muted"], font=theme.small, anchor="e",
+        )
+        self.sl_update_summary_label.pack(side="right", padx=(theme.px(8), 0))
 
         self.render_sideloaded()
 
@@ -337,6 +360,14 @@ class StremioPage(BasePage):
         self.render_sideloaded()
 
     def on_event(self, event, payload=None) -> None:
+        if event == Event.INVENTORY:
+            # Never auto-check updates on scan; clear stale results instead.
+            self._sideload_updates.clear()
+            if hasattr(self, "sl_update_summary_label"):
+                self.sl_update_summary_label.configure(
+                    text="Updates are checked only when you click CHECK FOR UPDATES.",
+                    fg=COLORS["text_muted"],
+                )
         if event in (Event.INVENTORY, Event.DEVICE, Event.STATE):
             self.render_sideloaded()
 
@@ -360,20 +391,33 @@ class StremioPage(BasePage):
         query = self.sideload_search_var.get().strip().lower()
         if query:
             pkgs = [p for p in pkgs if query in p.search_blob()]
-        rows = [{
-            "iid": pkg.name,
-            "name": pkg.display_label,
-            "package": pkg.name,
-            "version": pkg.version_name or "Unknown",
-            "size": human_bytes(pkg.size_bytes, "—"),
-            "status": pkg.status_label,
-            "source": pkg.installation_source,
-            "tools": self._special_tools_label(pkg.name),
-            "sort_size": pkg.size_bytes or 0,
-            "tag": "muted" if not pkg.enabled else (
-                "risk_GREEN" if pkg.name in (stremio.PACKAGE, "org.xbmc.kodi") else "normal"
-            ),
-        } for pkg in pkgs]
+        rows = []
+        for pkg in pkgs:
+            upd = self._sideload_updates.get(pkg.name)
+            update_text = upd.status_text if upd is not None else "Not checked"
+            if not pkg.enabled:
+                tag = "muted"
+            elif upd is not None and upd.state == "update_available":
+                tag = "risk_YELLOW"
+            elif upd is not None and upd.state in ("up_to_date", "direct_available"):
+                tag = "risk_GREEN"
+            elif pkg.name in (stremio.PACKAGE, "org.xbmc.kodi"):
+                tag = "risk_GREEN"
+            else:
+                tag = "normal"
+            rows.append({
+                "iid": pkg.name,
+                "name": pkg.display_label,
+                "package": pkg.name,
+                "version": pkg.version_name or "Unknown",
+                "update": update_text,
+                "size": human_bytes(pkg.size_bytes, "—"),
+                "status": pkg.status_label,
+                "source": pkg.installation_source,
+                "tools": self._special_tools_label(pkg.name),
+                "sort_size": pkg.size_bytes or 0,
+                "tag": tag,
+            })
         self.sideloaded_table.set_rows(rows)
         noun = "user app(s)" if include_all else "sideloaded app(s)"
         self.sideloaded_count_label.configure(text=f"{len(pkgs)} {noun} detected on device.")
@@ -559,23 +603,251 @@ class StremioPage(BasePage):
             entries, _src = streaming.load_catalog()
         except Exception:  # noqa: BLE001
             return None
-        for entry in entries:
-            if entry.package == pkg_name or pkg_name in getattr(entry, "alt_packages", ()):
-                return entry
-        return None
+        return streaming.find_catalog_entry(entries, pkg_name)
+
+    def check_sideloaded_updates(self) -> None:
+        """Manually check official sources for updates to scanned sideloaded apps.
+
+        Read-only: never downloads APKs and never applies updates automatically.
+        """
+        if self._checking_updates:
+            return
+        if self.controller.inventory is None:
+            show_info(
+                self, self.theme, "Scan device first",
+                "Connect to your Fire TV Stick or Fire TV Cube and click SCAN DEVICE first.",
+            )
+            return
+        include_all = self.sideload_scope_var.get() == "All User Apps"
+        pkgs = self.controller.sideloaded_packages(include_all_user=include_all)
+        if not pkgs:
+            show_info(self, self.theme, "No sideloaded apps found",
+                      "Scan found no sideloaded applications to check.")
+            return
+        abis = streaming.device_abis(self.controller.adb, self.controller.snapshot)
+        entries, _src = streaming.load_catalog()
+        self._checking_updates = True
+        self.sl_check_updates_btn.configure(state="disabled")
+        self.sl_update_summary_label.configure(
+            text=f"Checking {len(pkgs)} app(s) for updates\u2026",
+            fg=COLORS["accent"],
+        )
+
+        def work():
+            return streaming.check_sideloaded_updates(pkgs, abis, entries=entries)
+
+        def done(results: Dict[str, streaming.SideloadUpdateStatus]) -> None:
+            self._checking_updates = False
+            self.sl_check_updates_btn.configure(state="normal")
+            self._sideload_updates = dict(results)
+            self.render_sideloaded()
+            updates = sum(1 for r in results.values() if r.state == "update_available")
+            direct = sum(1 for r in results.values() if r.state == "direct_available")
+            manual = sum(1 for r in results.values() if r.state == "manual")
+            summary = (
+                f"{updates} update(s) available, {direct} official APK ready, "
+                f"{manual} manual \u2022 update one at a time with UPDATE SELECTED APP"
+            )
+            self.sl_update_summary_label.configure(
+                text=summary,
+                fg=COLORS["yellow"] if updates else COLORS["green"],
+            )
+            self._say(f"Update check complete: {summary}")
+            self.app.set_status(f"Update check complete: {updates} update(s) available.")
+
+        def failed(exc: Exception) -> None:
+            self._checking_updates = False
+            self.sl_check_updates_btn.configure(state="normal")
+            self.sl_update_summary_label.configure(
+                text=f"Update check failed: {exc}",
+                fg=COLORS["red"],
+            )
+            show_error(self, self.theme, "Update check failed", str(exc))
+
+        async_call(
+            self, work, on_success=done, on_error=failed,
+            dispatcher=self.app.dispatcher,
+        )
+
+    def _sl_update_selected(self) -> None:
+        """Update strictly one selected sideloaded application after user approval."""
+        pkg_name = self._require_selected_pkg()
+        if not pkg_name:
+            return
+        if not self.connected():
+            show_info(self, self.theme, "Not connected",
+                      "Connect to your Fire TV Stick or Fire TV Cube first.")
+            return
+        pkg = self.controller.package(pkg_name)
+        pkg_label = pkg.display_label if pkg is not None else pkg_name
+        installed_ver = pkg.version_name if pkg is not None else "unknown"
+        entry = self._catalog_entry_for_package(pkg_name)
+        status = self._sideload_updates.get(pkg_name)
+
+        # Path A: official downloadable source (one app only, with explicit approval)
+        if entry is not None and entry.resolution in streaming.RESOLVABLE_STRATEGIES:
+            abis = streaming.device_abis(self.controller.adb, self.controller.snapshot)
+            api = streaming.device_api(self.controller.adb, self.controller.snapshot)
+            cached_res = status.resolution if (status and status.resolution and status.resolution.ok) else None
+            self._say(f"Preparing update for {pkg_label}\u2026")
+
+            def work():
+                res = cached_res or streaming.resolve_latest(
+                    entry, abis, installed_version=installed_ver
+                )
+                if not res.ok or not res.url:
+                    return res, None, False, [], None
+                target = paths.DOWNLOAD_DIR / (Path(res.filename).name or f"{entry.key}-latest.apk")
+                force_dl = entry.resolution == "direct_apk"
+                if force_dl or not (target.exists() and target.stat().st_size > 100_000):
+                    ok, dl_err = streaming.download(res.url, target)
+                    if not ok:
+                        return streaming.Resolution(kind=res.kind, reason=dl_err), None, False, [], None
+                valid, problems, info = streaming.validate_download(
+                    target, entry.package, api, abis, entry.package_aliases
+                )
+                return res, target, valid, problems, info
+
+            def done(payload) -> None:
+                res, target, valid, problems, info = payload
+                if target is None:
+                    show_error(self, self.theme, f"Update unavailable: {pkg_label}",
+                               res.reason or "No official APK download was found.")
+                    return
+                lines = [
+                    f"Application:  {pkg_label} ({pkg_name})",
+                    f"Installed:    {installed_ver}",
+                    f"New version:  {info.version_name or res.version} (code {info.version_code})",
+                    f"Package file: {target.name}",
+                    f"Size:         {info.size_bytes:,} bytes",
+                    f"Source:       {res.kind} \u2014 {res.url}",
+                    "",
+                    "This updates ONLY this single application using `adb install -r`",
+                    "(existing data and sign-in are preserved).",
+                ]
+                if not valid:
+                    lines.extend(["", "VALIDATION ISSUES:"] + [f"  \u2022 {p}" for p in problems])
+                    show_error(self, self.theme, "Update APK rejected",
+                               "The downloaded APK failed validation and will not be installed.",
+                               "\n".join(lines))
+                    return
+                if not ask_confirm(
+                    self, self.theme, f"Update {pkg_label}",
+                    f"Update {pkg_label} on your Fire TV?",
+                    lines,
+                    confirm_text="Update this app",
+                    danger=False,
+                    extra_check="I approve updating this single application",
+                ):
+                    self._say(f"Update cancelled for {pkg_label}.")
+                    return
+
+                def install_work():
+                    return self.controller.install_apk(target, reinstall=True)
+
+                def install_done(inst) -> None:
+                    if inst.verified:
+                        msg = f"Updated {pkg_label} successfully."
+                        self._say(msg)
+                        show_info(self, self.theme, "App updated", msg,
+                                  detail=inst.detail)
+                        self.app.ui_refresh_inventory(silent=True)
+                    else:
+                        self._say(f"Update failed for {pkg_label}: {inst.detail}")
+                        show_error(self, self.theme, "Update failed", inst.detail,
+                                   inst.output)
+
+                self.app._run(install_work, install_done,
+                              busy_text=f"Updating {pkg_label}\u2026")
+
+            self.app._run(work, done, busy_text=f"Downloading & validating {pkg_label}\u2026")
+            return
+
+        # Path B: manual APK / uncataloged sideloaded app (one app only)
+        chosen = filedialog.askopenfilename(
+            parent=self,
+            title=f"Select update APK for {pkg_label} ({pkg_name})",
+            filetypes=[
+                ("Android package / bundle", "*.apk *.xapk *.apkm *.apks"),
+                ("All files", "*.*"),
+            ],
+        )
+        if not chosen:
+            return
+        apk_path = Path(chosen)
+        accepted = {pkg_name}
+        if entry is not None:
+            accepted |= {entry.package, *entry.package_aliases} - {""}
+
+        def inspect_work():
+            return inspect_apk(apk_path)
+
+        def inspect_done(info) -> None:
+            if info.error:
+                show_error(self, self.theme, "Could not read APK", info.error)
+                return
+            if info.package and info.package not in accepted:
+                show_error(
+                    self, self.theme, "Wrong application APK",
+                    f"Selected file is '{info.package}', not '{pkg_label}' ({pkg_name}).",
+                    detail="Pick an APK matching the selected app so nothing else is modified.",
+                )
+                return
+            lines = [
+                f"Application:  {pkg_label} ({pkg_name})",
+                f"Installed:    {installed_ver}",
+                f"Selected APK: {apk_path.name}",
+                f"New version:  {info.version_name or 'unknown'} (code {info.version_code})",
+                f"Size:         {info.size_bytes:,} bytes",
+                "",
+                "This updates ONLY this single application using `adb install -r`",
+                "(existing data and sign-in are preserved).",
+            ]
+            if not ask_confirm(
+                self, self.theme, f"Update {pkg_label}",
+                f"Install {apk_path.name} to update {pkg_label}?",
+                lines,
+                confirm_text="Update this app",
+                danger=True,
+                extra_check="I trust this APK and approve updating this single app",
+            ):
+                self._say(f"Update cancelled for {pkg_label}.")
+                return
+
+            def install_work():
+                return self.controller.install_apk(apk_path, reinstall=True)
+
+            def install_done(inst) -> None:
+                if inst.verified:
+                    msg = f"Updated {pkg_label} from {apk_path.name}."
+                    self._say(msg)
+                    show_info(self, self.theme, "App updated", msg, detail=inst.detail)
+                    self.app.ui_refresh_inventory(silent=True)
+                else:
+                    self._say(f"Update failed for {pkg_label}: {inst.detail}")
+                    show_error(self, self.theme, "Update failed", inst.detail, inst.output)
+
+            self.app._run(install_work, install_done,
+                          busy_text=f"Updating {pkg_label}\u2026")
+
+        async_call(
+            self, inspect_work, on_success=inspect_done,
+            on_error=lambda exc: show_error(self, self.theme, "APK inspection failed", str(exc)),
+            dispatcher=self.app.dispatcher,
+        )
 
     def _sl_toggle_app_update_queue(self) -> None:
         pkg_name = self._require_selected_pkg()
         if not pkg_name:
             return
         entry = self._catalog_entry_for_package(pkg_name)
-        if entry is None or entry.resolution == "appstore":
+        if entry is None or entry.resolution not in streaming.RESOLVABLE_STRATEGIES:
             show_info(
                 self, self.theme, "No direct APK update source",
                 f"{pkg_name} is managed outside the built-in official APK catalog "
                 "(custom APK or Fire TV Appstore app).",
-                detail="You can still back up its APK, launch, disable, or uninstall it here. "
-                       "To update Kodi skins, use the table directly below.",
+                detail="Use UPDATE SELECTED APP to pick a local APK for this app, "
+                       "or use the table below for Kodi skins.",
             )
             return
         if entry.key in self._queued_app_updates:
@@ -751,7 +1023,7 @@ class StremioPage(BasePage):
                     target = paths.DOWNLOAD_DIR / (res.filename or f"{entry.key}-latest.apk")
                     if not (target.exists() and target.stat().st_size > 50_000):
                         emit_line(f"Downloading {target.name}\u2026")
-                        ok, dl_err = streaming.download_file(res.url, target)
+                        ok, dl_err = streaming.download(res.url, target)
                         if not ok:
                             app_errors.append(f"{entry.name}: {dl_err}")
                             emit_line(f"ERROR downloading {entry.name}: {dl_err}")

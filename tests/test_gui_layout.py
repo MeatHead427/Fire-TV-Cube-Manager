@@ -529,7 +529,9 @@ def test_approval_dialog_gate(window):
 
 # ------------------------------------------------------------- sideload catalog
 SIDELOAD_KEYS = ["stremio", "kodi", "tubi", "pluto", "plex",
-                 "vlc", "smarttube", "jellyfin", "tivimate", "mxplayer", "nova"]
+                 "vlc", "smarttube", "jellyfin", "tivimate", "mxplayer", "nova",
+                 "bapl", "ipvanish", "unlinked", "apktime", "flixvision",
+                 "fluidplayer", "movieboxtv", "cineplus"]
 
 
 def test_sideload_page_renders_eleven_cards_with_truthful_gating(window):
@@ -538,7 +540,7 @@ def test_sideload_page_renders_eleven_cards_with_truthful_gating(window):
     page = window._pages["sideload"]
     assert page.winfo_ismapped() == 1
     assert page.grid_frame.winfo_ismapped() == 1
-    assert len(page.entries) == 11
+    assert len(page.entries) == 19
     assert set(page.buttons) == set(SIDELOAD_KEYS)
 
     def state(key: str, name: str) -> str:
@@ -581,7 +583,7 @@ def test_sideload_page_renders_eleven_cards_with_truthful_gating(window):
     page.search_var.set("")
     page.render()
     pump(window, 2)
-    assert len(page.buttons) == 11
+    assert len(page.buttons) == 19
 
 
 def test_sideload_component_panel_toggles_and_lists_real_rows(window):
@@ -715,5 +717,104 @@ def test_app_icon_assets_exist_and_load(window):
 
     assert getattr(window, "_app_icon_photo", None) is not None
     assert getattr(window, "_brand_icon_photo", None) is not None
+
+
+def test_sideloaded_update_check_is_manual_and_one_at_a_time(window, monkeypatch):
+    import time as _time
+    from app import streaming
+    from app.controller import Event
+
+    # Dashboard exposes a button linking to manual sideloaded update check
+    window.show_page("dashboard")
+    pump(window, 3)
+    dash = window._pages["dashboard"]
+    assert dash.btn_check_sl_updates.winfo_ismapped() == 1
+
+    # Switch to Manage Sideloaded and verify manual buttons exist & are mapped
+    window.show_page("stremio")
+    pump(window, 3)
+    page = window._pages["stremio"]
+    assert page.sl_check_updates_btn.winfo_ismapped() == 1
+    assert page.sl_update_one_btn.winfo_ismapped() == 1
+
+    # Attach Fire OS 8 style inventory: 1 Amazon overlay + 3 real sideloaded apps
+    pkgs = [
+        PackageInfo(
+            name="com.amazon.tv.settings.v2.overlay.localisation.common",
+            label="Overlay", is_system=False, enabled=True,
+            installer="com.amazon.tv.settings.v2",
+            code_path="/data/app/overlay/base.apk",
+        ),
+        PackageInfo(
+            name="io.github.visnkmr.bapl",
+            label="Background Apps and Process List", is_system=False, enabled=True,
+            version_name="1.3G23i", version_code=49, installer="link.unlinked",
+            code_path="/data/app/bapl/base.apk",
+        ),
+        PackageInfo(
+            name="org.xbmc.kodi",
+            label="Kodi", is_system=False, enabled=True,
+            version_name="21.3", version_code=2103000, installer="link.unlinked",
+            code_path="/data/app/kodi/base.apk",
+        ),
+        PackageInfo(
+            name="flix.com.vision",
+            label="FLIX VISION", is_system=False, enabled=True,
+            version_name="4.4.0r", version_code=95,
+            installer="com.android.packageinstaller",
+            code_path="/data/app/flix/base.apk",
+        ),
+    ]
+    window.controller.adb.serial = "192.168.4.29:5555"
+    window.controller.inventory = InventoryResult(packages=pkgs, sizes_available=True)
+    window.controller.recompute_assessments()
+    window.controller._emit(Event.INVENTORY, window.controller.inventory)
+    window.dispatcher._drain()
+    pump(window, 3)
+
+    # Fire OS 8 overlay must be excluded; no automatic update check may have run
+    sideload_ids = {p.name for p in window.controller.sideloaded_packages()}
+    assert "com.amazon.tv.settings.v2.overlay.localisation.common" not in sideload_ids
+    assert sideload_ids == {"io.github.visnkmr.bapl", "org.xbmc.kodi", "flix.com.vision"}
+    assert page._sideload_updates == {}
+    assert page.sideloaded_table.row("org.xbmc.kodi")["update"] == "Not checked"
+
+    # Clicking CHECK FOR UPDATES checks statuses without installing anything
+    def fake_check(packages, abis, entries=None, **kwargs):
+        return {
+            "io.github.visnkmr.bapl": streaming.SideloadUpdateStatus(
+                package="io.github.visnkmr.bapl",
+                label="Background Apps and Process List",
+                installed_version="1.3G23i", installed_code=49,
+                latest_version="65", state="update_available",
+                entry_key="bapl", can_download=True,
+            ),
+            "org.xbmc.kodi": streaming.SideloadUpdateStatus(
+                package="org.xbmc.kodi", label="Kodi",
+                installed_version="21.3", installed_code=2103000,
+                latest_version="21.3", state="up_to_date",
+                entry_key="kodi", can_download=True,
+            ),
+            "flix.com.vision": streaming.SideloadUpdateStatus(
+                package="flix.com.vision", label="FLIX VISION",
+                installed_version="4.4.0r", installed_code=95,
+                state="manual", entry_key="flixvision", can_download=False,
+            ),
+        }
+
+    monkeypatch.setattr(streaming, "check_sideloaded_updates", fake_check)
+    page.check_sideloaded_updates()
+    deadline = _time.time() + 5
+    while page._checking_updates and _time.time() < deadline:
+        pump(window, 1)
+        _time.sleep(0.05)
+    window.dispatcher._drain()
+    pump(window, 3)
+
+    assert "65" in page.sideloaded_table.row("io.github.visnkmr.bapl")["update"]
+    assert "49" in page.sideloaded_table.row("io.github.visnkmr.bapl")["update"]
+    assert page.sideloaded_table.row("org.xbmc.kodi")["update"] == "Up to date (21.3)"
+    assert page.sideloaded_table.row("flix.com.vision")["update"] == "Manual APK update"
+    assert "1 update(s) available" in page.sl_update_summary_label.cget("text")
 
 

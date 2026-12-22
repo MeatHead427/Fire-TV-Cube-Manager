@@ -19,12 +19,14 @@ STREMIO_PAGE = """
 """
 
 
-def test_catalog_has_eleven_featured_applications():
+def test_catalog_has_nineteen_featured_applications():
     entries = streaming.default_entries()
     assert [e.key for e in entries] == [
         "stremio", "kodi", "tubi", "pluto", "plex",
-        "vlc", "smarttube", "jellyfin", "tivimate", "mxplayer", "nova"]
-    assert streaming.CATALOG_VERSION == 3
+        "vlc", "smarttube", "jellyfin", "tivimate", "mxplayer", "nova",
+        "bapl", "ipvanish", "unlinked", "apktime", "flixvision",
+        "fluidplayer", "movieboxtv", "cineplus"]
+    assert streaming.CATALOG_VERSION == 4
     for entry in entries:
         assert entry.package and entry.source_url and entry.checked
         assert entry.description
@@ -89,34 +91,37 @@ def test_unreadable_catalog_falls_back_to_defaults(tmp_path):
     path = tmp_path / "catalog.json"
     path.write_text("this is not json", encoding="utf-8")
     loaded, source = streaming.load_catalog(path)
-    assert len(loaded) == 11
+    assert len(loaded) == 19
     assert "unreadable" in source
 
 
-def test_a_saved_version_2_catalog_gains_the_new_entry(tmp_path):
-    """A catalog written by 1.6.0 (v2, ten entries) is upgraded in place.
+def test_a_saved_version_2_catalog_gains_the_new_entries(tmp_path):
+    """A catalog written by 1.6.0 (v2, ten entries) is upgraded in place to v4.
 
-    Existing entries keep local edits; the new NOVA entry is appended once and
-    the file is rewritten at the current version, so the next start is a no-op.
+    Existing entries keep local edits; NOVA plus the 8 Firestick 0X6G entries are
+    appended once and the file is rewritten at the current version.
     """
     path = tmp_path / "catalog.json"
-    older = [e.to_dict() for e in streaming.default_entries() if e.key != "nova"]
+    legacy_keys = {"stremio", "kodi", "tubi", "pluto", "plex",
+                   "vlc", "smarttube", "jellyfin", "tivimate", "mxplayer"}
+    older = [e.to_dict() for e in streaming.default_entries() if e.key in legacy_keys]
     older[0]["tagline"] = "edited locally by the owner"
     path.write_text(json.dumps({"catalog_version": 2, "entries": older}),
                     encoding="utf-8")
 
     loaded, source = streaming.load_catalog(path)
-    assert len(loaded) == 11
+    assert len(loaded) == 19
     assert loaded[0].tagline == "edited locally by the owner"
-    assert loaded[-1].key == "nova"
-    assert "upgraded to catalog v3" in source and "1 new entry" in source
+    assert loaded[10].key == "nova"
+    assert loaded[-1].key == "cineplus"
+    assert "upgraded to catalog v4" in source and "9 new entries" in source
 
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["catalog_version"] == 3
-    assert [item["key"] for item in saved["entries"]][-1] == "nova"
+    assert saved["catalog_version"] == 4
+    assert [item["key"] for item in saved["entries"]][-1] == "cineplus"
 
     again, source_again = streaming.load_catalog(path)
-    assert len(again) == 11
+    assert len(again) == 19
     assert source_again == str(path), "the upgrade must not run twice"
 
 
@@ -336,3 +341,88 @@ def test_store_only_entries_plan_manual_steps_only():
     assert not [step for step in plan.steps if step.kind == "install"]
     assert any("IPTV playlist" in step.title for step in plan.steps)
     assert any(step.blocking for step in plan.steps)
+
+
+def test_github_release_direct_apk_and_fallback_resolution():
+    entries = {e.key: e for e in streaming.default_entries()}
+
+    # Background Apps and Process List: tag is numeric "65", asset is app-release.apk
+    bapl_json = json.dumps({
+        "tag_name": "65",
+        "assets": [{"name": "app-release.apk",
+                    "browser_download_url": "https://github.com/visnkmr/backgroundappslist/releases/download/65/app-release.apk"}],
+    })
+    res = streaming.resolve_latest(
+        entries["bapl"], ["armeabi-v7a"], fetch=lambda _u: bapl_json
+    )
+    assert res.ok and res.version == "65" and res.filename == "app-release.apk"
+
+    # html_asset falls back to GitHub API when HTML page has no direct APK links
+    nova_json = json.dumps({
+        "tag_name": "v6.6.16",
+        "assets": [
+            {"name": "nova-6.6.16-arm64-v8a-release.apk",
+             "browser_download_url": "https://github.com/nova-video-player/aos-AVP/releases/download/v6.6.16/nova-6.6.16-arm64-v8a-release.apk"},
+            {"name": "nova-6.6.16-armeabi-v7a-release.apk",
+             "browser_download_url": "https://github.com/nova-video-player/aos-AVP/releases/download/v6.6.16/nova-6.6.16-armeabi-v7a-release.apk"},
+        ],
+    })
+    calls = []
+
+    def fake_fetch(url):
+        calls.append(url)
+        if "api.github.com" in url:
+            return nova_json
+        return "<html>no apk links here</html>"
+
+    nova_res = streaming.resolve_latest(
+        entries["nova"], ["armeabi-v7a"], fetch=fake_fetch
+    )
+    assert nova_res.ok and "armeabi-v7a" in nova_res.filename and nova_res.version == "6.6.16"
+    assert any("api.github.com" in u for u in calls)
+
+    # direct_apk (IPVanish VPN)
+    ip_res = streaming.resolve_latest(
+        entries["ipvanish"], ["armeabi-v7a"],
+        head_fn=lambda _u: (200, {"content-length": "57276316", "last-modified": "Thu, 29 Oct 2026"}),
+    )
+    assert ip_res.ok and ip_res.filename == "IPVanishTV.apk"
+    assert "57.3 MB" in ip_res.note
+
+
+def test_check_sideloaded_updates_states():
+    from types import SimpleNamespace
+
+    pkgs = [
+        SimpleNamespace(name="io.github.visnkmr.bapl", display_label="Background Apps and Process List",
+                        version_name="1.3G23i", version_code=49),
+        SimpleNamespace(name="org.xbmc.kodi", display_label="Kodi",
+                        version_name="21.3", version_code=2103000),
+        SimpleNamespace(name="com.ipvanish.vpn", display_label="IPVanish VPN",
+                        version_name="4.1.20.0", version_code=158403),
+        SimpleNamespace(name="flix.com.vision", display_label="FLIX VISION",
+                        version_name="4.4.0r", version_code=95),
+    ]
+
+    def fake_fetch(url):
+        if "backgroundappslist" in url:
+            return json.dumps({
+                "tag_name": "65",
+                "assets": [{"name": "app-release.apk",
+                            "browser_download_url": "https://github.com/visnkmr/backgroundappslist/releases/download/65/app-release.apk"}],
+            })
+        if "mirrors.kodi.tv/releases/android/arm/" in url:
+            return '<a href="kodi-21.3-Omega-armeabi-v7a.apk">k</a>'
+        return ""
+
+    results = streaming.check_sideloaded_updates(
+        pkgs, ["armeabi-v7a"],
+        fetch=fake_fetch,
+        head_fn=lambda _u: (200, {"content-length": "57276316"}),
+    )
+    assert results["io.github.visnkmr.bapl"].state == "update_available"
+    assert "49" in results["io.github.visnkmr.bapl"].status_text
+    assert "65" in results["io.github.visnkmr.bapl"].status_text
+    assert results["org.xbmc.kodi"].state == "up_to_date"
+    assert results["com.ipvanish.vpn"].state == "direct_available"
+    assert results["flix.com.vision"].state == "manual"
