@@ -38,6 +38,25 @@ class ToolsPage(BasePage):
                        "read-only diagnostics or send an explicit ADB command.").pack(
             anchor="w")
 
+        clone_card = Card(
+            body, theme, "Clone Fire TV to Multiple Devices",
+            "Copy apps, controls, tweaks, safe bloatware state & Kodi skin in one click",
+            accent_color=COLORS["green"],
+        )
+        clone_card.pack(fill="x", padx=pad, pady=(0, theme.px(12)))
+        clone_row = tk.Frame(clone_card.body, bg=COLORS["surface"])
+        clone_row.pack(fill="x")
+        tk.Label(
+            clone_row,
+            text="Program multiple Fire TV Sticks and Fire TV Cubes to match one source device.",
+            bg=COLORS["surface"], fg=COLORS["text_dim"], font=theme.base, anchor="w",
+        ).pack(side="left", fill="x", expand=True)
+        self.clone_button = ttk.Button(
+            clone_row, text="CLONE FIRE TV TO OTHER DEVICES", style="Success.TButton",
+            command=self._open_clone_dialog,
+        )
+        self.clone_button.pack(side="right", padx=(theme.px(10), 0))
+
         install = Card(body, theme, "Install an application (APK or XAPK bundle)")
         install.pack(fill="x", padx=pad, pady=(0, theme.px(12)))
         row = tk.Frame(install.body, bg=COLORS["surface"])
@@ -243,6 +262,12 @@ class ToolsPage(BasePage):
     def _run_chip(self, cmd_text: str) -> None:
         self.command_var.set(cmd_text)
         self.run_command()
+    # ------------------------------------------------------------ clone dialog
+    def _open_clone_dialog(self) -> None:
+        from .clone_dialog import CloneFireTvDialog
+
+        CloneFireTvDialog(self, self.app)
+
     # --------------------------------------------------------------- APK tools
     def browse_apk(self) -> None:
         path = filedialog.askopenfilename(

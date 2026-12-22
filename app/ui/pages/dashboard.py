@@ -128,10 +128,14 @@ class DashboardPage(BasePage):
         self.btn_check_sl_updates = ttk.Button(
             btn_row_2, text="CHECK SIDELOADED UPDATES", style="TButton",
             command=self._open_sideload_updates)
+        self.btn_clone_fire_tv = ttk.Button(
+            btn_row_2, text="CLONE FIRE TV", style="Success.TButton",
+            command=self._open_clone_dialog)
         self.btn_dev_guide = ttk.Button(
             btn_row_2, text="DEVELOPER MODE GUIDE", style="Ghost.TButton",
             command=self._show_dev_mode_guide)
-        for button in (self.btn_refresh, self.btn_check_sl_updates, self.btn_dev_guide):
+        for button in (self.btn_refresh, self.btn_check_sl_updates,
+                       self.btn_clone_fire_tv, self.btn_dev_guide):
             button.pack(side="left", padx=(0, theme.px(8)))
 
         self.adb_label = tk.Label(self.conn_card.body, text="", bg=COLORS["surface"],
@@ -298,6 +302,11 @@ class DashboardPage(BasePage):
                 detail="Update checks only run when you click CHECK FOR UPDATES, "
                        "and updates are applied one app at a time.",
             )
+
+    def _open_clone_dialog(self) -> None:
+        from .clone_dialog import CloneFireTvDialog
+
+        CloneFireTvDialog(self, self.app)
     def _on_quick_preset_changed(self, _event=None) -> None:
         preset = cleaner.get_preset(self.quick_clean_var.get())
         self.quick_clean_desc.configure(text=preset.description)

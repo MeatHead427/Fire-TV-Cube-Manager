@@ -838,3 +838,41 @@ def test_cleanup_page_has_update_and_sideload_toggles(window):
     assert page.allow_sideload_var.get() is True
 
 
+def test_clone_fire_tv_button_and_dialog(window, monkeypatch):
+    from app.ui.pages.clone_dialog import CloneFireTvDialog
+
+    window.show_page("dashboard")
+    pump(window, 3)
+    dash = window._pages["dashboard"]
+    assert dash.btn_clone_fire_tv.winfo_ismapped() == 1
+    assert dash.btn_clone_fire_tv.winfo_width() > 20
+
+    window.show_page("tools")
+    pump(window, 3)
+    tools = window._pages["tools"]
+    assert tools.clone_button.winfo_ismapped() == 1
+    assert tools.clone_button.winfo_width() > 20
+
+    monkeypatch.setattr(
+        window.controller, "connected_fire_tv_serials",
+        lambda: [
+            ("192.168.4.41:5555", "AFTR (192.168.4.41:5555)"),
+            ("192.168.4.29:5555", "AFTKRT (192.168.4.29:5555)"),
+        ],
+    )
+    window.controller.adb.serial = "192.168.4.41:5555"
+    dialog = CloneFireTvDialog(window, window)
+    pump(dialog, 4)
+    try:
+        assert dialog.btn_clone.winfo_ismapped() == 1
+        assert dialog.btn_scan_network.winfo_ismapped() == 1
+        assert dialog.log_text.winfo_ismapped() == 1
+        for attr in ("chk_apps", "chk_protections", "chk_tweaks",
+                     "chk_bloatware", "chk_kodi_skin"):
+            assert getattr(dialog, attr).winfo_ismapped() == 1
+        # Target list excludes the source (192.168.4.41:5555) and pre-checks the other Fire TV
+        assert list(dialog.target_table.checked_ids()) == ["192.168.4.29:5555"]
+    finally:
+        dialog.destroy()
+
+

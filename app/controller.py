@@ -595,6 +595,30 @@ class Controller:
                 results.append((serial, label))
         return results
 
+    def discover_and_connect_fire_tvs(
+        self,
+        progress: Optional[Callable[[str], None]] = None,
+    ) -> Tuple[List[Tuple[str, str]], List[str]]:
+        """Scan LAN for ADB-enabled Fire TVs, connect to them, and classify auth state."""
+        existing = {serial: state for serial, state in self.adb.devices()}
+        if progress:
+            progress("Scanning local network for Fire TV devices on port 5555\u2026")
+        candidates = discovery.discover_hosts()
+        for cand in candidates:
+            if not cand.adb_port_open:
+                continue
+            target = cand.target
+            if target in existing and existing[target] == "device":
+                continue
+            if progress:
+                progress(f"Connecting to {target}\u2026")
+            self.adb.connect(cand.ip, cand.port)
+        authorized = self.connected_fire_tv_serials()
+        unauthorized = [
+            serial for serial, state in self.adb.devices() if state == "unauthorized"
+        ]
+        return authorized, unauthorized
+
     def read_update_sideload_state(self) -> cleaner.UpdateSideloadState:
         return cleaner.read_update_sideload_state(self.adb)
 

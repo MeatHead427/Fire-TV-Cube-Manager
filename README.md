@@ -14,13 +14,36 @@ inspect, manage, organise and safely clean it up — without typing ADB commands
 **Project Developer:** Kenneth S. ([MeatHead427](https://github.com/MeatHead427))  
 **GitHub Handle:** [MeatHead427](https://github.com/MeatHead427)  
 **Support / Donate:** [Ko-fi (meathead427)](https://ko-fi.com/meathead427)  
-**Version:** 1.7.5 (Reversible Auto-Update & Sideload Protection Controls)  
+**Version:** 1.7.6 (One-Button Clone Fire TV Across Multiple Sticks & Cubes)  
 **License:** [MIT](LICENSE) — open source and free to fork, modify, and contribute  
 **Built for:** Windows 10 / 11 · Python 3.10+ (stdlib only) · ADB (Android SDK Platform Tools)
 
 ---
 
-## 0.0 What is new in 1.7.5 — Auto-Update & Sideload Protection Toggles
+## 0.0 What is new in 1.7.6 — One-Button Clone Fire TV
+
+Adds a one-button **Clone Fire TV** workflow (available directly from the **Dashboard**
+and **Device Tools**) so you can program multiple Amazon Fire TV Sticks and Fire TV Cubes
+to match a single source ("Master") device:
+
+* **Auto-discover LAN Fire TVs:** Click **`SCAN NETWORK FOR OTHER FIRE TVs`** inside the
+  Clone dialog to find and connect Fire TVs on your Wi-Fi/LAN (automatically skipping any
+  non-Amazon Android device and alerting you if a TV still needs approval).
+* **One-click multi-device cloning (`app/cloner.py`):** Captures once from your source
+  device and applies to every checked target:
+  1. Sideloaded apps (pulls single or split APKs, validates target ABI/API, skips same or
+     newer builds already installed).
+  2. Auto-Update & Sideload Protection settings (`app/cleaner.py`).
+  3. Performance & display tweaks (animations, sleep & screensaver timeouts).
+  4. Safe disabled bloatware & telemetry state (re-classified per target; never touches
+     protected `risk.RED` packages).
+  5. Active official Kodi skin (when Kodi is installed).
+* **Live progress log & per-device summary:** Every action streams live and reports
+  exact installed/skipped/failed/verified counts per Fire TV.
+
+---
+
+## 0.0a What was new in 1.7.5 — Auto-Update & Sideload Protection Toggles
 
 Adds reversible **Auto-Updates** and **Sideload Protection** controls on **Clean & Optimize**
 — with both single-device and **all connected Fire TVs** apply buttons:
@@ -360,7 +383,7 @@ Full details, including the honest limits, are in
 ## 1. Installation & Running
 
 ### Option A — Windows Installer (Recommended)
-1. Download **`Fire-TV-Cube-Manager-v1.7.5-Windows-Installer.zip`** from the
+1. Download **`Fire-TV-Cube-Manager-v1.7.6-Windows-Installer.zip`** from the
    [Releases page](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases).
 2. Extract the archive and double-click **`Install.cmd`**.
 3. The installer copies the app to `%LOCALAPPDATA%\Programs\Fire TV Cube Manager`,
@@ -369,7 +392,7 @@ Full details, including the honest limits, are in
    Platform Tools (`adb.exe`) if ADB is not already installed.
 
 ### Option B — Portable Single-File Executable
-1. Download **`Fire-TV-Cube-Manager-v1.7.5-Windows-Portable.exe`** from
+1. Download **`Fire-TV-Cube-Manager-v1.7.6-Windows-Portable.exe`** from
    [Releases](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases).
 2. Double-click it to run directly with zero installation.
 

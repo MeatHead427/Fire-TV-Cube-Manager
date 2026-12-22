@@ -12,7 +12,7 @@ from pathlib import Path
 
 APP_NAME = "Fire TV Cube Manager"
 APP_ID = "FireTVCubeManager"
-VERSION = "1.7.5"
+VERSION = "1.7.6"
 AUTHOR = "MeatHead427 | Kenneth S."
 DESIGNER = "Kenneth S."
 HANDLE = "MeatHead427"
@@ -53,6 +53,7 @@ LOG_DIR: Path = ROOT / "logs"
 CACHE_DIR: Path = ROOT / "cache"
 DOWNLOAD_DIR: Path = ROOT / "downloads"
 BACKUP_DIR: Path = ROOT / "backups"
+CLONE_DIR: Path = ROOT / "clones"
 SCREENSHOT_DIR: Path = ROOT / "screenshots"
 
 DB_PATH: Path = ROOT / "history.db"
@@ -63,7 +64,7 @@ LOG_PATH: Path = LOG_DIR / "firetv-manager.log"
 def ensure_dirs() -> None:
     """Create the private application folders (idempotent)."""
     for folder in (ROOT, ICON_DIR, INVENTORY_DIR, EXPORT_DIR, LOG_DIR, CACHE_DIR,
-                   DOWNLOAD_DIR, BACKUP_DIR, SCREENSHOT_DIR):
+                   DOWNLOAD_DIR, BACKUP_DIR, CLONE_DIR, SCREENSHOT_DIR):
         folder.mkdir(parents=True, exist_ok=True)
 
 
