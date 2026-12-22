@@ -40,6 +40,8 @@ GUISETTINGS = KODI_HOME + "/userdata/guisettings.xml"
 KODI_LOG = KODI_HOME + "/temp/kodi.log"
 ADDONS_DB = KODI_HOME + "/userdata/Database/Addons33.db"
 DOWNLOAD_REMOTE = "/sdcard/Download"
+XBMC_ENV_FILE = "/sdcard/xbmc_env.properties"
+RELOCATED_KODI_FILES = "/storage/emulated/0/KodiData"
 
 RELEASES_URL = "https://mirrors.kodi.tv/releases/android/{arch}/"
 ADDONS_URL = "https://mirrors.kodi.tv/addons/{branch}/{addon}/"
@@ -486,6 +488,137 @@ def parse_active_skin(xml: str) -> str:
 
 # --------------------------------------------------------------- device helpers
 @dataclass
+class KodiPaths:
+    files_dir: str = KODI_FILES
+    relocated: bool = False
+    permission_denied: bool = False
+
+    @property
+    def home(self) -> str:
+        return f"{self.files_dir}/.kodi"
+
+    @property
+    def addons(self) -> str:
+        return f"{self.home}/addons"
+
+    @property
+    def guisettings(self) -> str:
+        return f"{self.home}/userdata/guisettings.xml"
+
+    @property
+    def log(self) -> str:
+        return f"{self.home}/temp/kodi.log"
+
+    @property
+    def addons_db(self) -> str:
+        return f"{self.home}/userdata/Database/Addons33.db"
+
+
+def parse_xbmc_env_properties(text: str) -> str:
+    """Extract ``xbmc.data=<path>`` from an ``xbmc_env.properties`` file."""
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        if key.strip() == "xbmc.data":
+            cleaned = val.strip().rstrip("/")
+            if cleaned.startswith("/"):
+                return cleaned
+    return ""
+
+
+def resolve_kodi_paths(client) -> KodiPaths:
+    """Resolve the active Kodi data folder (supports Fire OS 8 xbmc_env.properties)."""
+    env_res = client.shell(f"cat {XBMC_ENV_FILE} 2>/dev/null", timeout=15)
+    custom = parse_xbmc_env_properties(env_res.stdout or "") if env_res.ok else ""
+    if custom:
+        return KodiPaths(files_dir=custom, relocated=True, permission_denied=False)
+
+    probe = client.shell(f"ls -d {KODI_FILES} 2>&1", timeout=15)
+    combined = ((probe.stdout or "") + "\n" + (probe.stderr or "")).lower()
+    if "permission denied" in combined:
+        return KodiPaths(files_dir=KODI_FILES, relocated=False, permission_denied=True)
+    return KodiPaths(files_dir=KODI_FILES, relocated=False, permission_denied=False)
+
+
+def setup_scoped_storage_redirect(
+    client,
+    *,
+    target_dir: str = RELOCATED_KODI_FILES,
+    wait_seconds: float = 25.0,
+    progress: Optional[Callable[[str], None]] = None,
+) -> Tuple[bool, str]:
+    """Configure Kodi's official reversible ``xbmc_env.properties`` redirect.
+
+    Fixes Fire OS 8 (Android 11+) Scoped Storage ``Permission denied`` errors
+    on ``/sdcard/Android/data/org.xbmc.kodi/files/.kodi`` without deleting any
+    existing Kodi data.
+    """
+    clean_target = (target_dir or RELOCATED_KODI_FILES).strip().rstrip("/")
+    if not clean_target.startswith("/"):
+        return False, f"Invalid target directory: {target_dir!r}"
+
+    def note(msg: str) -> None:
+        if progress:
+            progress(msg)
+
+    note("Stopping Kodi before configuring Fire OS 8 storage redirect\u2026")
+    stop_kodi(client)
+
+    note("Granting Kodi MANAGE_EXTERNAL_STORAGE permission\u2026")
+    for cmd in (
+        f"appops set --uid {KODI_PACKAGE} MANAGE_EXTERNAL_STORAGE allow",
+        f"appops set {KODI_PACKAGE} MANAGE_EXTERNAL_STORAGE allow",
+        f"appops set {KODI_PACKAGE} READ_EXTERNAL_STORAGE allow",
+        f"appops set {KODI_PACKAGE} WRITE_EXTERNAL_STORAGE allow",
+    ):
+        client.shell(cmd, timeout=15)
+
+    note(f"Creating {clean_target}/.kodi folders\u2026")
+    mk = client.shell(
+        f"mkdir -p {clean_target}/.kodi/addons "
+        f"{clean_target}/.kodi/userdata/Database "
+        f"{clean_target}/.kodi/temp",
+        timeout=20,
+    )
+    if not mk.ok:
+        return False, f"Could not create {clean_target}/.kodi: {mk.summary(160)}"
+
+    note(f"Writing {XBMC_ENV_FILE} -> {clean_target}\u2026")
+    local_env = Path(tempfile.gettempdir()) / f"xbmc_env-{int(time.time())}.properties"
+    try:
+        local_env.write_text(f"xbmc.data={clean_target}\n", encoding="utf-8")
+        pushed = client.run(["push", str(local_env), XBMC_ENV_FILE], timeout=30)
+        if pushed.returncode != 0:
+            return False, f"Could not push {XBMC_ENV_FILE}: {pushed.stderr.strip()[:200]}"
+    finally:
+        local_env.unlink(missing_ok=True)
+
+    check = client.shell(f"cat {XBMC_ENV_FILE} 2>/dev/null", timeout=15)
+    if parse_xbmc_env_properties(check.stdout or "") != clean_target:
+        return False, f"{XBMC_ENV_FILE} did not read back xbmc.data={clean_target}."
+
+    note("Starting Kodi briefly so it initializes userdata at the new path\u2026")
+    start_kodi(client)
+    deadline = time.time() + max(0.0, wait_seconds)
+    while time.time() < deadline:
+        gs = client.shell(f"ls -s {clean_target}/.kodi/userdata/guisettings.xml 2>/dev/null", timeout=15)
+        if gs.ok and "guisettings.xml" in (gs.stdout or ""):
+            break
+        time.sleep(2.0)
+
+    addons_check = client.shell(f"ls -d {clean_target}/.kodi/addons 2>&1", timeout=15)
+    if "permission denied" in ((addons_check.stdout or "") + (addons_check.stderr or "")).lower():
+        return False, f"Permission denied on {clean_target}/.kodi/addons after redirect."
+    return (
+        True,
+        f"Fire OS 8 Kodi storage configured at {clean_target}/.kodi "
+        f"(original {KODI_FILES} untouched; delete {XBMC_ENV_FILE} to revert).",
+    )
+
+
+@dataclass
 class KodiInstall:
     installed: bool = False
     version_name: str = ""
@@ -493,6 +626,9 @@ class KodiInstall:
     package: str = KODI_PACKAGE
     data_present: bool = False
     running: bool = False
+    scoped_storage_blocked: bool = False
+    relocated: bool = False
+    data_dir: str = ""
     error: str = ""
 
     @property
@@ -502,7 +638,16 @@ class KodiInstall:
         if not self.installed:
             return "Kodi (org.xbmc.kodi) is not installed on this device."
         extra = "running" if self.running else "not running"
-        data = "userdata present" if self.data_present else "no userdata folder yet"
+        if self.scoped_storage_blocked:
+            return (
+                f"Kodi {self.version_name} is installed ({extra}) \u2014 Fire OS 8 "
+                f"Scoped Storage blocks {KODI_FILES}. Click ENABLE FIRE OS 8 KODI "
+                f"ACCESS or push a skin to configure {RELOCATED_KODI_FILES}."
+            )
+        if self.relocated and self.data_present:
+            data = f"userdata at {self.data_dir}"
+        else:
+            data = "userdata present" if self.data_present else "no userdata folder yet"
         return f"Kodi {self.version_name} is installed ({extra}, {data})."
 
 
@@ -530,8 +675,15 @@ def detect(client) -> KodiInstall:
     if code:
         install.version_code = int(code.group(1))
     install.running = bool(client.shell("pidof org.xbmc.kodi", timeout=20).stdout.strip())
-    install.data_present = client.shell(f"ls -d {KODI_HOME} 2>/dev/null",
-                                        timeout=20).stdout.strip().startswith("/")
+    kp = resolve_kodi_paths(client)
+    install.scoped_storage_blocked = kp.permission_denied
+    install.relocated = kp.relocated
+    install.data_dir = kp.home
+    if kp.permission_denied:
+        install.data_present = False
+    else:
+        install.data_present = client.shell(f"ls -d {kp.home} 2>/dev/null",
+                                            timeout=20).stdout.strip().startswith("/")
     return install
 
 
@@ -559,8 +711,9 @@ def backup_userdata(client, destination_dir: Path, timeout: float = 900,
     target = destination_dir / f"kodi-userdata-{stamp}.tar.gz"
     if target.exists():  # never overwrite an existing recovery point
         target = destination_dir / f"kodi-userdata-{stamp}-{int(time.time())}.tar.gz"
+    kp = resolve_kodi_paths(client)
     result = client.exec_out_to_file(
-        ["tar", "-cz", "-C", KODI_FILES, ".kodi/userdata"], target, timeout=timeout)
+        ["tar", "-cz", "-C", kp.files_dir, ".kodi/userdata"], target, timeout=timeout)
     failure = ""
     if result.returncode != 0:
         failure = f"Backup command failed: {result.stderr.strip()[:300]}"
@@ -620,8 +773,9 @@ def backup_recovery_point(client, destination_dir: Path,
     target.mkdir(parents=True, exist_ok=True)
     copied: List[str] = []
     problems: List[str] = []
+    kp = resolve_kodi_paths(client)
     for relative in RECOVERY_PATHS:
-        source = f"{KODI_HOME}/{relative}"
+        source = f"{kp.home}/{relative}"
         destination = target / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         result = client.pull(source, destination, timeout=1800)
@@ -680,7 +834,8 @@ def backup_userdata_by_pull(client, destination_dir: Path,
     if target.exists():
         target = destination_dir / f"kodi-userdata-{stamp}-{int(time.time())}"
     target.mkdir(parents=True, exist_ok=True)
-    result = client.pull(KODI_FILES + "/.kodi/userdata", target, timeout=1800)
+    kp = resolve_kodi_paths(client)
+    result = client.pull(kp.files_dir + "/.kodi/userdata", target, timeout=1800)
     files = [item for item in target.rglob("*") if item.is_file()]
     size = sum(item.stat().st_size for item in files)
     if not files:
@@ -698,14 +853,16 @@ def backup_userdata_by_pull(client, destination_dir: Path,
 
 
 def installed_skins(client) -> List[str]:
-    listing = client.shell(f"ls {ADDONS_DIR} 2>/dev/null", timeout=30)
+    kp = resolve_kodi_paths(client)
+    listing = client.shell(f"ls {kp.addons} 2>/dev/null", timeout=30)
     return sorted({line.strip() for line in listing.stdout.splitlines()
                    if line.strip().startswith("skin.")})
 
 
 def read_active_skin(client) -> Tuple[str, str]:
     """(skin id, error) taken from guisettings.xml on the device."""
-    result = client.shell(f"cat {GUISETTINGS} 2>/dev/null", timeout=45)
+    kp = resolve_kodi_paths(client)
+    result = client.shell(f"cat {kp.guisettings} 2>/dev/null", timeout=45)
     if not result.ok or not result.stdout.strip():
         return "", "guisettings.xml could not be read (Kodi may never have started)."
     skin = parse_active_skin(result.stdout)
@@ -939,7 +1096,8 @@ def start_kodi(client) -> Tuple[bool, str]:
 
 
 def log_size(client) -> int:
-    text = client.shell(f"wc -c {KODI_LOG} 2>/dev/null", timeout=30).stdout.strip()
+    kp = resolve_kodi_paths(client)
+    text = client.shell(f"wc -c {kp.log} 2>/dev/null", timeout=30).stdout.strip()
     match = re.search(r"(\d+)", text)
     return int(match.group(1)) if match else 0
 
@@ -951,9 +1109,10 @@ def log_since(client, offset: int) -> str:
     full on every poll made verification take minutes.  Only the tail can contain
     a skin-load line, so the read is bounded.
     """
+    kp = resolve_kodi_paths(client)
     start = max(offset, 0) + 1
     result = client.shell(
-        f"tail -c +{start} {KODI_LOG} 2>/dev/null | tail -c 262144", timeout=90)
+        f"tail -c +{start} {kp.log} 2>/dev/null | tail -c 262144", timeout=90)
     return result.stdout or ""
 
 
@@ -1077,7 +1236,8 @@ def guisettings_backup(client, backup_dir: Path) -> Tuple[Optional[Path], str]:
     target = backup_dir / f"kodi-guisettings-{stamp}.xml"
     if target.exists():
         target = backup_dir / f"kodi-guisettings-{stamp}-{int(time.time())}.xml"
-    result = client.pull(GUISETTINGS, target, timeout=120)
+    kp = resolve_kodi_paths(client)
+    result = client.pull(kp.guisettings, target, timeout=120)
     if result.returncode != 0 or not target.exists():
         return None, f"guisettings.xml could not be copied: {result.stderr.strip()[:200]}"
     text = target.read_text(encoding="utf-8", errors="replace")
@@ -1106,18 +1266,19 @@ def write_guisettings(client, text: str) -> Tuple[bool, str]:
     stamp = int(time.time())
     local = Path(tempfile.gettempdir()) / f"guisettings-{stamp}.xml"
     local.write_text(text, encoding="utf-8")
-    remote_tmp = f"{KODI_HOME}/userdata/.guisettings-{stamp}.tmp"
+    kp = resolve_kodi_paths(client)
+    remote_tmp = f"{kp.home}/userdata/.guisettings-{stamp}.tmp"
     pushed = client.run(["push", str(local), remote_tmp], timeout=120)
     if pushed.returncode != 0:
         return False, f"The new settings could not be copied: {pushed.stderr.strip()[:200]}"
     try:
-        written = client.shell(f"cat {remote_tmp} > {GUISETTINGS}", timeout=60)
+        written = client.shell(f"cat {remote_tmp} > {kp.guisettings}", timeout=60)
         if not written.ok:
             return False, f"The settings file could not be replaced: {written.summary(200)}"
     finally:
         client.shell(f"rm -f {remote_tmp}", timeout=30)
         local.unlink(missing_ok=True)
-    size = client.shell(f"wc -c {GUISETTINGS}", timeout=30).stdout.strip()
+    size = client.shell(f"wc -c {kp.guisettings}", timeout=30).stdout.strip()
     match = re.search(r"(\d+)", size)
     if not match or int(match.group(1)) < 200:
         return False, "guisettings.xml is unexpectedly small after the write."
@@ -1141,14 +1302,16 @@ def pull_addons_db(client, workdir: Path) -> Optional[Path]:
     workdir = Path(workdir)
     workdir.mkdir(parents=True, exist_ok=True)
     target = workdir / "Addons33.db"
-    result = client.pull(ADDONS_DB, target, timeout=300)
+    kp = resolve_kodi_paths(client)
+    result = client.pull(kp.addons_db, target, timeout=300)
     if result.returncode != 0 or not target.exists():
         return None
     return target
 
 
 def read_addon_manifest(client, addon_id: str) -> AddonManifest:
-    result = client.shell(f"cat {ADDONS_DIR}/{addon_id}/addon.xml 2>/dev/null",
+    kp = resolve_kodi_paths(client)
+    result = client.shell(f"cat {kp.addons}/{addon_id}/addon.xml 2>/dev/null",
                           timeout=45)
     if not result.stdout.strip():
         manifest = AddonManifest(addon_id=addon_id)
@@ -1221,7 +1384,22 @@ def install_addon_package(client, zip_path: Path, *, kodi_version: str = "",
             outcome.error = stop_message
             outcome.detail = stop_message
             return outcome
-        pushed = client.run(["push", str(folder), ADDONS_DIR + "/"], timeout=1800)
+        kp = resolve_kodi_paths(client)
+        if kp.permission_denied:
+            ok_redir, redir_msg = setup_scoped_storage_redirect(client)
+            if not ok_redir:
+                outcome.error = redir_msg
+                outcome.detail = redir_msg
+                return outcome
+            kp = resolve_kodi_paths(client)
+            if kp.permission_denied:
+                outcome.error = ("Fire OS 8 Scoped Storage still blocks Kodi data. "
+                                 f"Check {XBMC_ENV_FILE} and MANAGE_EXTERNAL_STORAGE.")
+                outcome.detail = outcome.error
+                return outcome
+            stop_kodi(client)
+        client.shell(f"mkdir -p {kp.addons}", timeout=20)
+        pushed = client.run(["push", str(folder), kp.addons + "/"], timeout=1800)
         if pushed.returncode != 0:
             outcome.error = f"The files could not be copied: {pushed.stderr.strip()[:200]}"
             outcome.detail = outcome.error
@@ -1233,7 +1411,7 @@ def install_addon_package(client, zip_path: Path, *, kodi_version: str = "",
             outcome.detail = outcome.error
             return outcome
         outcome.ok = True
-        outcome.detail = (f"{files} files placed in {ADDONS_DIR}/{manifest.addon_id} "
+        outcome.detail = (f"{files} files placed in {kp.addons}/{manifest.addon_id} "
                           f"(version {placed.version or manifest.version}).")
         start_kodi(client)
         enabled = _wait_for_addon(client, workdir or temp_root, manifest.addon_id,
@@ -1308,7 +1486,8 @@ def uninstall_addon(client, addon_id: str, *, workdir: Path) -> InstallOutcome:
         outcome.error = stop_message
         outcome.detail = stop_message
         return outcome
-    removed = client.shell(f"rm -rf {ADDONS_DIR}/{addon_id}", timeout=120)
+    kp = resolve_kodi_paths(client)
+    removed = client.shell(f"rm -rf {kp.addons}/{addon_id}", timeout=120)
     if not removed.ok:
         outcome.error = f"The add-on folder could not be removed: {removed.summary(200)}"
         outcome.detail = outcome.error
@@ -1460,12 +1639,13 @@ def set_addon_enabled(client, addon_id: str, enabled: bool,
         return False, message
     local = Path(tempfile.gettempdir()) / f"Addons33-{int(time.time())}.db"
     shutil.copyfile(db, local)
-    remote_tmp = f"{KODI_HOME}/userdata/Database/.Addons33-{int(time.time())}.tmp"
+    kp = resolve_kodi_paths(client)
+    remote_tmp = f"{kp.home}/userdata/Database/.Addons33-{int(time.time())}.tmp"
     pushed = client.run(["push", str(local), remote_tmp], timeout=300)
     if pushed.returncode != 0:
         return False, f"The database could not be copied: {pushed.stderr.strip()[:200]}"
     try:
-        written = client.shell(f"cat {remote_tmp} > {ADDONS_DB}", timeout=120)
+        written = client.shell(f"cat {remote_tmp} > {kp.addons_db}", timeout=120)
         if not written.ok:
             return False, f"The database could not be replaced: {written.summary(200)}"
     finally:
@@ -1522,8 +1702,9 @@ def activate_skin(client, skin_id: str, *, backup_dir: Path,
         outcome.error = stop_message
         outcome.detail = stop_message
         return outcome
+    kp = resolve_kodi_paths(client)
     local_copy = Path(tempfile.gettempdir()) / f"guisettings-live-{int(time.time())}.xml"
-    pulled = client.pull(GUISETTINGS, local_copy, timeout=120)
+    pulled = client.pull(kp.guisettings, local_copy, timeout=120)
     if pulled.returncode != 0 or not local_copy.exists():
         outcome.error = "guisettings.xml could not be read before the change."
         outcome.detail = outcome.error
@@ -1640,7 +1821,8 @@ def dashboard_facts(client, workdir: Path, limit: int = 60) -> DashboardFacts:
     active, _error = read_active_skin(client)
     facts.active_skin = active
     facts.installed_skins = installed_skins(client)
-    addon_dir = client.shell(f"ls {ADDONS_DIR} 2>/dev/null", timeout=45).stdout
+    kp = resolve_kodi_paths(client)
+    addon_dir = client.shell(f"ls {kp.addons} 2>/dev/null", timeout=45).stdout
     names = [line.strip() for line in addon_dir.splitlines()
              if line.strip() and not line.strip().startswith("packages")]
     inspected = 0
@@ -1835,6 +2017,19 @@ def push_skin_update_queue(
     backup_dir = Path(backup_dir)
     download_dir.mkdir(parents=True, exist_ok=True)
     backup_dir.mkdir(parents=True, exist_ok=True)
+
+    kp = resolve_kodi_paths(client)
+    if kp.permission_denied:
+        note(
+            f"Fire OS 8 Scoped Storage blocks {KODI_FILES} \u2014 enabling Kodi "
+            f"xbmc_env.properties redirect to {RELOCATED_KODI_FILES}\u2026"
+        )
+        ok_redir, redir_msg = setup_scoped_storage_redirect(client, progress=note)
+        if not ok_redir:
+            report.errors.append(redir_msg)
+            note(f"ERROR: {redir_msg}")
+            return report
+        note(redir_msg)
 
     note("Backing up Kodi guisettings.xml before pushing skins\u2026")
     backup_path, backup_msg = guisettings_backup(client, backup_dir)

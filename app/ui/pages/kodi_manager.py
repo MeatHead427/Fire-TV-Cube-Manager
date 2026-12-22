@@ -51,6 +51,10 @@ class KodiManagerDialog(Dialog):
                                wraplength=self.theme.px(840))
         self.status.pack(side="left", fill="x", expand=True)
         ttk.Button(top, text="REFRESH", command=self.refresh).pack(side="right")
+        self.enable_fos8_btn = ttk.Button(
+            top, text="ENABLE FIRE OS 8 KODI ACCESS", style="Accent.TButton",
+            command=self.on_enable_fos8_storage,
+        )
 
         self.notebook = ttk.Notebook(self.body)
         self.notebook.pack(fill="both", expand=True, pady=(self.theme.px(8), 0))
@@ -177,22 +181,30 @@ class KodiManagerDialog(Dialog):
                 or list(kodi.SKIN_PREFERENCE)
             skins: List[Dict[str, Any]] = []
             for addon_id in ordered:
-                manifest = kodi.read_addon_manifest(self.adb, addon_id) \
-                    if addon_id in installed else kodi.AddonManifest(addon_id=addon_id)
-                compatible, reason = kodi.gui_compatible(manifest.requires_gui,
-                                                         install.version_name)
+                is_inst = addon_id in installed
+                if is_inst:
+                    manifest = kodi.read_addon_manifest(self.adb, addon_id)
+                    compatible, reason = kodi.gui_compatible(
+                        manifest.requires_gui, install.version_name
+                    )
+                    ver = manifest.version
+                else:
+                    compatible = True
+                    ver = f"Official Kodi {branch.title()} repo"
+                    reason = f"Ready to install for Kodi {install.version_name}"
                 skins.append({"addon": addon_id,
                               "title": kodi.SKIN_TITLES.get(addon_id, addon_id),
                               "description": kodi.SKIN_DESCRIPTIONS.get(addon_id, ""),
-                              "version": manifest.version,
-                              "installed": addon_id in installed,
+                              "version": ver,
+                              "installed": is_inst,
                               "active": addon_id == active,
                               "compatible": compatible, "reason": reason,
                               "source": "official Kodi repository"})
             db = kodi.pull_addons_db(self.adb, workdir)
             enabled = kodi.read_enabled_map(db) if db else {}
             versions = kodi.read_versions_map(db) if db else {}
-            listing = self.adb.shell(f"ls {kodi.ADDONS_DIR} 2>/dev/null",
+            kp = kodi.resolve_kodi_paths(self.adb)
+            listing = self.adb.shell(f"ls {kp.addons} 2>/dev/null",
                                      timeout=45).stdout
             rows: List[Dict[str, Any]] = []
             for addon_id in sorted({line.strip() for line in listing.splitlines()
@@ -217,8 +229,48 @@ class KodiManagerDialog(Dialog):
             self.status.configure(
                 text=install.summary + (f"  Active skin: {active}." if active else "")
                 + f"  {len(rows)} add-ons installed.")
+            if getattr(install, "scoped_storage_blocked", False):
+                self.enable_fos8_btn.pack(side="right", padx=(0, self.theme.px(8)))
+            else:
+                self.enable_fos8_btn.pack_forget()
             self.render_skins()
             self.render_addons()
+
+        self._run(work, done)
+
+    def on_enable_fos8_storage(self) -> None:
+        if not ask_confirm(
+            self, self.theme, "Enable Fire OS 8 Kodi Access",
+            "Configure Kodi to store writable data at /storage/emulated/0/KodiData?",
+            [
+                "Fire OS 8 (Android 11) blocks ADB from reading or writing inside",
+                "/sdcard/Android/data/org.xbmc.kodi/files/.kodi/.",
+                "",
+                "This applies Kodi's official reversible redirect:",
+                "  1. Grants MANAGE_EXTERNAL_STORAGE to org.xbmc.kodi.",
+                "  2. Writes xbmc.data=/storage/emulated/0/KodiData to /sdcard/xbmc_env.properties.",
+                "  3. Starts Kodi briefly so it creates .kodi/userdata/ and addons/.",
+                "",
+                "Original data in /sdcard/Android/data/org.xbmc.kodi is NOT deleted.",
+                "Deleting /sdcard/xbmc_env.properties reverts immediately.",
+            ],
+            confirm_text="Enable Kodi Access", danger=False,
+        ):
+            return
+        self._say("Configuring Fire OS 8 Kodi storage redirect\u2026")
+
+        def work():
+            return kodi.setup_scoped_storage_redirect(self.adb)
+
+        def done(payload) -> None:
+            self._busy = False
+            ok, msg = payload
+            self._say(msg)
+            if ok:
+                show_info(self, self.theme, "Fire OS 8 Kodi Access Enabled", msg)
+                self.refresh()
+            else:
+                show_error(self, self.theme, "Could not enable Kodi access", msg)
 
         self._run(work, done)
 

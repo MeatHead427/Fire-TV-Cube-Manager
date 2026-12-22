@@ -14,13 +14,33 @@ inspect, manage, organise and safely clean it up — without typing ADB commands
 **Project Developer:** Kenneth S. ([MeatHead427](https://github.com/MeatHead427))  
 **GitHub Handle:** [MeatHead427](https://github.com/MeatHead427)  
 **Support / Donate:** [Ko-fi (meathead427)](https://ko-fi.com/meathead427)  
-**Version:** 1.7.6 (One-Button Clone Fire TV Across Multiple Sticks & Cubes)  
+**Version:** 1.7.7 (Fire OS 8 Kodi Scoped Storage Fix & Cleaner Skin Info)  
 **License:** [MIT](LICENSE) — open source and free to fork, modify, and contribute  
 **Built for:** Windows 10 / 11 · Python 3.10+ (stdlib only) · ADB (Android SDK Platform Tools)
 
 ---
 
-## 0.0 What is new in 1.7.6 — One-Button Clone Fire TV
+## 0.0 What is new in 1.7.7 — Fire OS 8 Kodi Scoped Storage Fix
+
+Fixes the `Permission denied` errors when reading, backing up, or pushing Kodi skins and
+add-ons on **Fire OS 8 (Android 11 / API 30)** devices (such as Fire TV Stick 4K Max 2nd Gen):
+
+* **Automatic `xbmc_env.properties` redirect (`app/kodi.py`):** Detects when Fire OS 8
+  Scoped Storage blocks `/sdcard/Android/data/org.xbmc.kodi/files/.kodi/` and configures
+  Kodi's official reversible redirect (`xbmc.data=/storage/emulated/0/KodiData` +
+  `MANAGE_EXTERNAL_STORAGE` appop) so both Kodi and ADB have full read/write access.
+  Original data inside `/sdcard/Android/data/org.xbmc.kodi` is never deleted.
+* **Dynamic Kodi paths everywhere:** Every Kodi helper (`detect`, backups, skins, add-ons,
+  `guisettings.xml`, `Addons33.db`, `kodi.log`, `dashboard_facts`, and push queue) now
+  resolves the active Kodi data directory automatically.
+* **Kodi Manager UI fixes:** Adds an **`ENABLE FIRE OS 8 KODI ACCESS`** button when
+  Scoped Storage blocking is detected, and replaces the misleading `"unknown version ·
+  The package does not declare a GUI version."` subtitle on uninstalled skins with
+  `"Official Kodi Omega repo · Ready to install for Kodi 21.3"`.
+
+---
+
+## 0.0a What was new in 1.7.6 — One-Button Clone Fire TV
 
 Adds a one-button **Clone Fire TV** workflow (available directly from the **Dashboard**
 and **Device Tools**) so you can program multiple Amazon Fire TV Sticks and Fire TV Cubes
@@ -383,7 +403,7 @@ Full details, including the honest limits, are in
 ## 1. Installation & Running
 
 ### Option A — Windows Installer (Recommended)
-1. Download **`Fire-TV-Cube-Manager-v1.7.6-Windows-Installer.zip`** from the
+1. Download **`Fire-TV-Cube-Manager-v1.7.7-Windows-Installer.zip`** from the
    [Releases page](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases).
 2. Extract the archive and double-click **`Install.cmd`**.
 3. The installer copies the app to `%LOCALAPPDATA%\Programs\Fire TV Cube Manager`,
@@ -392,7 +412,7 @@ Full details, including the honest limits, are in
    Platform Tools (`adb.exe`) if ADB is not already installed.
 
 ### Option B — Portable Single-File Executable
-1. Download **`Fire-TV-Cube-Manager-v1.7.6-Windows-Portable.exe`** from
+1. Download **`Fire-TV-Cube-Manager-v1.7.7-Windows-Portable.exe`** from
    [Releases](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases).
 2. Double-click it to run directly with zero installation.
 

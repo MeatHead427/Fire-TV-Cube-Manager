@@ -668,3 +668,110 @@ def test_push_skin_update_queue_end_to_end(tmp_path, monkeypatch):
     assert report.activated_skin == "skin.arctic.zephyr.mod"
     assert report.activation_verified is True
     assert any("Activated and verified" in n for n in notes)
+
+
+def test_parse_xbmc_env_properties_and_resolve_paths():
+    from app.adbutil import AdbResult
+
+    def _fr(stdout="", stderr="", returncode=0):
+        return AdbResult(["adb"], returncode, stdout, stderr)
+
+    assert kodi.parse_xbmc_env_properties(
+        "# comment\nxbmc.data=/storage/emulated/0/KodiData/\n"
+    ) == "/storage/emulated/0/KodiData"
+    assert kodi.parse_xbmc_env_properties("other.key=foo") == ""
+    assert kodi.parse_xbmc_env_properties("xbmc.data=relative/path") == ""
+
+    class PathFakeAdb:
+        def __init__(self, env_text="", ls_out="", ls_err="", ls_ok=True):
+            self.env_text = env_text
+            self.ls_out = ls_out
+            self.ls_err = ls_err
+            self.ls_ok = ls_ok
+
+        def shell(self, cmd, timeout=15):
+            if "xbmc_env.properties" in cmd:
+                return _fr(stdout=self.env_text, returncode=0)
+            if f"ls -d {kodi.KODI_FILES}" in cmd:
+                return _fr(stdout=self.ls_out, stderr=self.ls_err,
+                           returncode=0 if self.ls_ok else 1)
+            return _fr(stdout="", returncode=0)
+
+    # Fire OS 7 default
+    kp_default = kodi.resolve_kodi_paths(PathFakeAdb(ls_out=kodi.KODI_FILES + "\n"))
+    assert kp_default.files_dir == kodi.KODI_FILES
+    assert kp_default.relocated is False
+    assert kp_default.permission_denied is False
+
+    # Fire OS 8 Scoped Storage blocked
+    kp_blocked = kodi.resolve_kodi_paths(
+        PathFakeAdb(ls_err=f"ls: {kodi.KODI_FILES}: Permission denied\n", ls_ok=False)
+    )
+    assert kp_blocked.permission_denied is True
+    assert kp_blocked.relocated is False
+
+    # Fire OS 8 relocated via xbmc_env.properties
+    kp_reloc = kodi.resolve_kodi_paths(
+        PathFakeAdb(env_text="xbmc.data=/storage/emulated/0/KodiData\n")
+    )
+    assert kp_reloc.relocated is True
+    assert kp_reloc.permission_denied is False
+    assert kp_reloc.addons == "/storage/emulated/0/KodiData/.kodi/addons"
+    assert kp_reloc.guisettings == "/storage/emulated/0/KodiData/.kodi/userdata/guisettings.xml"
+
+
+def test_setup_scoped_storage_redirect_and_guisettings_backup(tmp_path, monkeypatch):
+    from app.adbutil import AdbResult
+
+    def _fr(stdout="", stderr="", returncode=0):
+        return AdbResult(["adb"], returncode, stdout, stderr)
+
+    monkeypatch.setattr(kodi.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(kodi, "stop_kodi", lambda _c: (True, "stopped"))
+    monkeypatch.setattr(kodi, "start_kodi", lambda _c: (True, "started"))
+
+    class Fos8Adb:
+        def __init__(self):
+            self.env_content = ""
+            self.appops = []
+            self.cmds = []
+            self.pulled = []
+
+        def shell(self, cmd, timeout=15):
+            self.cmds.append(cmd)
+            if "appops set" in cmd:
+                self.appops.append(cmd)
+                return _fr(stdout="", returncode=0)
+            if cmd.startswith(f"cat {kodi.XBMC_ENV_FILE}"):
+                return _fr(stdout=self.env_content, returncode=0)
+            if cmd.startswith(f"ls -d {kodi.KODI_FILES}"):
+                return _fr(stderr="Permission denied", returncode=1)
+            if "guisettings.xml" in cmd and cmd.startswith("ls -s"):
+                return _fr(stdout="33172 guisettings.xml\n", returncode=0)
+            if cmd.startswith(f"ls -d {kodi.RELOCATED_KODI_FILES}/.kodi/addons"):
+                return _fr(stdout=f"{kodi.RELOCATED_KODI_FILES}/.kodi/addons\n", returncode=0)
+            return _fr(stdout="", returncode=0)
+
+        def run(self, args, timeout=30):
+            if args and args[0] == "push" and args[2] == kodi.XBMC_ENV_FILE:
+                self.env_content = Path(args[1]).read_text(encoding="utf-8")
+                return _fr(stdout="1 file pushed", returncode=0)
+            return _fr(stdout="", returncode=0)
+
+        def pull(self, remote, local, timeout=120):
+            self.pulled.append(remote)
+            Path(local).write_text("<settings version=\"2\"></settings>", encoding="utf-8")
+            return _fr(stdout="1 file pulled", returncode=0)
+
+    client = Fos8Adb()
+    ok, msg = kodi.setup_scoped_storage_redirect(client, wait_seconds=2.0)
+    assert ok is True, msg
+    assert any("MANAGE_EXTERNAL_STORAGE allow" in c for c in client.appops)
+    assert f"xbmc.data={kodi.RELOCATED_KODI_FILES}" in client.env_content
+
+    kp = kodi.resolve_kodi_paths(client)
+    assert kp.relocated is True and kp.permission_denied is False
+
+    bp, bmsg = kodi.guisettings_backup(client, tmp_path)
+    assert bp is not None and bp.exists(), bmsg
+    assert client.pulled == [f"{kodi.RELOCATED_KODI_FILES}/.kodi/userdata/guisettings.xml"]
