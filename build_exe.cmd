@@ -31,6 +31,10 @@ echo Building Fire TV Cube Manager %VERSION% into %DISTDIR%\
 
 "%PYEXE%" -m PyInstaller --noconfirm --clean --windowed ^
     --name "Fire TV Cube Manager" ^
+    --icon "%CD%\assets\app_icon.ico" ^
+    --add-data "%CD%\assets\app_icon.ico;assets" ^
+    --add-data "%CD%\assets\app_icon.png;assets" ^
+    --add-data "%CD%\assets\app_icon_40.png;assets" ^
     --distpath "%DISTDIR%" --workpath "%WORKDIR%" --specpath "%WORKDIR%" ^
     main.py
 set "RC=%ERRORLEVEL%"

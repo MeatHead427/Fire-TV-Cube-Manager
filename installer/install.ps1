@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Per-user Windows installer & uninstaller for Fire TV Cube Manager v1.7.2.
+    Per-user Windows installer & uninstaller for Fire TV Cube Manager v1.7.3.
 .DESCRIPTION
     Installs Fire TV Cube Manager into %LOCALAPPDATA%\Programs\Fire TV Cube Manager,
     creates Start Menu and Desktop shortcuts, registers a Windows Apps & Features
@@ -17,8 +17,8 @@ param(
 $ErrorActionPreference = "Stop"
 
 $AppName = "Fire TV Cube Manager"
-$AppVersion = "1.7.2"
-$Publisher = "MeatHead427 | Kenneth Smith"
+$AppVersion = "1.7.3"
+$Publisher = "Kenneth S. (MeatHead427)"
 $RepoUrl = "https://github.com/MeatHead427/Fire-TV-Cube-Manager"
 $RegKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FireTVCubeManager"
 
@@ -36,7 +36,7 @@ function Remove-ShortcutIfPresent([string]$Path) {
     }
 }
 
-function New-Shortcut([string]$ShortcutPath, [string]$TargetExe, [string]$WorkingDir, [string]$Description) {
+function New-Shortcut([string]$ShortcutPath, [string]$TargetExe, [string]$WorkingDir, [string]$Description, [string]$IconLocation = "") {
     $Parent = Split-Path -Parent $ShortcutPath
     if (-not (Test-Path $Parent)) {
         New-Item -ItemType Directory -Path $Parent -Force | Out-Null
@@ -46,8 +46,20 @@ function New-Shortcut([string]$ShortcutPath, [string]$TargetExe, [string]$Workin
     $Shortcut.TargetPath = $TargetExe
     $Shortcut.WorkingDirectory = $WorkingDir
     $Shortcut.Description = $Description
-    $Shortcut.IconLocation = "$TargetExe,0"
+    $Shortcut.IconLocation = if ($IconLocation) { $IconLocation } else { "$TargetExe,0" }
     $Shortcut.Save()
+}
+
+function Refresh-ShellIcons {
+    try {
+        Add-Type -Namespace FireTvShell -Name NativeMethods -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("shell32.dll")]
+public static extern void SHChangeNotify(int eventId, int flags, System.IntPtr item1, System.IntPtr item2);
+'@ -ErrorAction Stop
+        [FireTvShell.NativeMethods]::SHChangeNotify(0x08000000, 0x0000, [IntPtr]::Zero, [IntPtr]::Zero)
+    } catch {
+        # Best-effort icon cache refresh.
+    }
 }
 
 function Find-ExistingAdb {
@@ -101,7 +113,7 @@ if ($Uninstall) {
 
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host "  $AppName v$AppVersion — Installer" -ForegroundColor Cyan
-Write-Host "  Designer: $Publisher" -ForegroundColor Gray
+Write-Host "  Project Developer: $Publisher" -ForegroundColor Gray
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -156,6 +168,18 @@ if ($BundledDir) {
 }
 
 $InstalledExe = Join-Path $InstallDir "Fire TV Cube Manager.exe"
+$InstalledIcon = Join-Path $InstallDir "app_icon.ico"
+$IconCandidates = @(
+    (Join-Path $SourceRoot "assets\app_icon.ico"),
+    (Join-Path $SourceRoot "app_icon.ico")
+)
+foreach ($iconCandidate in $IconCandidates) {
+    if (Test-Path $iconCandidate) {
+        Copy-Item -Path $iconCandidate -Destination $InstalledIcon -Force
+        break
+    }
+}
+$ShortcutIcon = if (Test-Path $InstalledIcon) { "$InstalledIcon,0" } else { "$InstalledExe,0" }
 
 # Copy uninstaller & docs so Apps & Features uninstall works anytime
 $InstalledInstallerDir = Join-Path $InstallDir "installer"
@@ -171,13 +195,14 @@ foreach ($docFile in @("Uninstall.cmd", "LICENSE", "README.md")) {
 }
 
 # Create shortcuts
-New-Shortcut -ShortcutPath $StartMenuShortcut -TargetExe $InstalledExe -WorkingDir $InstallDir -Description "$AppName — Manage and safely clean your Amazon Fire TV Cube"
+New-Shortcut -ShortcutPath $StartMenuShortcut -TargetExe $InstalledExe -WorkingDir $InstallDir -Description "$AppName — Manage and safely clean your Amazon Fire TV Cube" -IconLocation $ShortcutIcon
 Write-Host "Created Start Menu shortcut." -ForegroundColor Green
 
 if (-not $NoDesktopShortcut) {
-    New-Shortcut -ShortcutPath $DesktopShortcut -TargetExe $InstalledExe -WorkingDir $InstallDir -Description "$AppName — Manage and safely clean your Amazon Fire TV Cube"
+    New-Shortcut -ShortcutPath $DesktopShortcut -TargetExe $InstalledExe -WorkingDir $InstallDir -Description "$AppName — Manage and safely clean your Amazon Fire TV Cube" -IconLocation $ShortcutIcon
     Write-Host "Created Desktop shortcut." -ForegroundColor Green
 }
+Refresh-ShellIcons
 
 # Register in Windows Apps & Features (per-user, no admin needed)
 if (-not (Test-Path $RegKey)) {
@@ -189,7 +214,7 @@ Set-ItemProperty -Path $RegKey -Name "DisplayVersion" -Value $AppVersion
 Set-ItemProperty -Path $RegKey -Name "Publisher" -Value $Publisher
 Set-ItemProperty -Path $RegKey -Name "URLInfoAbout" -Value $RepoUrl
 Set-ItemProperty -Path $RegKey -Name "InstallLocation" -Value $InstallDir
-Set-ItemProperty -Path $RegKey -Name "DisplayIcon" -Value "$InstalledExe,0"
+Set-ItemProperty -Path $RegKey -Name "DisplayIcon" -Value $ShortcutIcon
 Set-ItemProperty -Path $RegKey -Name "UninstallString" -Value $UninstallCmd
 Set-ItemProperty -Path $RegKey -Name "NoModify" -Value 1 -Type DWord
 Set-ItemProperty -Path $RegKey -Name "NoRepair" -Value 1 -Type DWord

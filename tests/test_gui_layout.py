@@ -706,3 +706,14 @@ def test_optimizer_page_and_v170_ui_upgrades(window):
     assert "XAPK" in tools.apk_info.get("1.0", "end")
 
 
+def test_app_icon_assets_exist_and_load(window):
+    from app import paths
+
+    for icon_path in (paths.APP_ICON_ICO, paths.APP_ICON_PNG, paths.APP_ICON_BADGE_PNG):
+        assert icon_path.is_file(), f"missing icon asset: {icon_path}"
+        assert icon_path.stat().st_size > 0, f"empty icon asset: {icon_path}"
+
+    assert getattr(window, "_app_icon_photo", None) is not None
+    assert getattr(window, "_brand_icon_photo", None) is not None
+
+

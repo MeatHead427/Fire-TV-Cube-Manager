@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 import tkinter as tk
 from tkinter import ttk
@@ -90,6 +91,7 @@ class AppWindow(tk.Tk):
         self.history = store
         self.theme = configure_theme(self)
         self.title(f"{paths.APP_NAME}  {paths.VERSION}")
+        self._apply_window_icon()
         self.geometry(str(settings.get("window_geometry") or "1360x880"))
         self.minsize(self.theme.px(1080), self.theme.px(700))
         self.controller = Controller(settings, store)
@@ -113,6 +115,20 @@ class AppWindow(tk.Tk):
         self.after(200, self._startup)
         self.after(900, self._verify_layout)
         self.after(4000, self._monitor_tick)
+
+    def _apply_window_icon(self) -> None:
+        """Apply the Firestick-on-fire icon to the window, taskbar, and dialogs."""
+        if sys.platform == "win32" and paths.APP_ICON_ICO.is_file():
+            try:
+                self.iconbitmap(default=str(paths.APP_ICON_ICO))
+            except Exception as exc:  # pragma: no cover - headless/non-Win32
+                log.debug("Could not apply .ico window icon: %s", exc)
+        if paths.APP_ICON_PNG.is_file():
+            try:
+                self._app_icon_photo = tk.PhotoImage(file=str(paths.APP_ICON_PNG))
+                self.iconphoto(True, self._app_icon_photo)
+            except Exception as exc:  # pragma: no cover - headless Tk
+                log.debug("Could not apply .png window icon: %s", exc)
 
     def _verify_layout(self, attempt: int = 1) -> None:
         """Bounded, mapping-aware self-check for a collapsed content area.
@@ -157,12 +173,21 @@ class AppWindow(tk.Tk):
         self.sidebar = sidebar
 
         brand = tk.Frame(sidebar, bg=COLORS["sidebar"])
-        brand.pack(fill="x", padx=theme.px(18), pady=(theme.px(14), theme.px(8)))
-        tk.Label(brand, text="FIRE TV", bg=COLORS["sidebar"], fg=COLORS["accent"],
+        brand.pack(fill="x", padx=theme.px(14), pady=(theme.px(14), theme.px(8)))
+        if paths.APP_ICON_BADGE_PNG.is_file():
+            try:
+                self._brand_icon_photo = tk.PhotoImage(file=str(paths.APP_ICON_BADGE_PNG))
+                tk.Label(brand, image=self._brand_icon_photo, bg=COLORS["sidebar"]).pack(
+                    side="left", padx=(0, theme.px(10)), anchor="n")
+            except Exception as exc:  # pragma: no cover - headless Tk
+                log.debug("Could not load sidebar brand icon: %s", exc)
+        brand_text = tk.Frame(brand, bg=COLORS["sidebar"])
+        brand_text.pack(side="left", fill="x", expand=True)
+        tk.Label(brand_text, text="FIRE TV", bg=COLORS["sidebar"], fg=COLORS["accent"],
                  font=theme.font(9, "bold"), anchor="w").pack(anchor="w")
-        tk.Label(brand, text="Cube Manager", bg=COLORS["sidebar"], fg=COLORS["text"],
-                 font=theme.font(16, "bold"), anchor="w").pack(anchor="w")
-        tk.Label(brand, text=f"v{paths.VERSION}", bg=COLORS["sidebar"],
+        tk.Label(brand_text, text="Cube Manager", bg=COLORS["sidebar"], fg=COLORS["text"],
+                 font=theme.font(14, "bold"), anchor="w").pack(anchor="w")
+        tk.Label(brand_text, text=f"v{paths.VERSION}", bg=COLORS["sidebar"],
                  fg=COLORS["text_muted"], font=theme.font(8.5),
                  anchor="w").pack(anchor="w", pady=(theme.px(1), 0))
 

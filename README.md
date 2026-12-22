@@ -1,5 +1,7 @@
 # Fire TV Cube Manager
 
+<p><img src="assets/app_icon.png" alt="Fire TV Cube Manager icon" width="96"></p>
+
 [![Release](https://img.shields.io/github/v/release/MeatHead427/Fire-TV-Cube-Manager?style=flat-square)](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform: Windows 10/11](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=flat-square)](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases)
@@ -12,13 +14,29 @@ inspect, manage, organise and safely clean it up — without typing ADB commands
 **Project Developer:** Kenneth S. ([MeatHead427](https://github.com/MeatHead427))  
 **GitHub Handle:** [MeatHead427](https://github.com/MeatHead427)  
 **Support / Donate:** [Ko-fi (meathead427)](https://ko-fi.com/meathead427)  
-**Version:** 1.7.2 (Top Working Kodi Skins, 1-Click Update Queue & Push to TV)  
+**Version:** 1.7.3 (Custom Firestick-on-Fire App & Desktop Icon)  
 **License:** [MIT](LICENSE) — open source and free to fork, modify, and contribute  
 **Built for:** Windows 10 / 11 · Python 3.10+ (stdlib only) · ADB (Android SDK Platform Tools)
 
 ---
 
-## 0.0 What is new in 1.7.2 — Top Working Kodi Skins, 1-Click Update Queue & Push to TV
+## 0.0 What is new in 1.7.3 — Custom Firestick-on-Fire Icon
+
+Replaces the default executable/window icon across the entire application with a custom
+**Firestick on fire** icon:
+
+* **Embedded multi-resolution Windows icon (`assets/app_icon.ico`)**: 16×16 through
+  256×256 icon baked into the standalone executable, Start Menu shortcut, Desktop
+  shortcut, and Windows Apps & Features entry, with automatic Explorer icon-cache refresh.
+* **In-app branding (`assets/app_icon.png` & `assets/app_icon_40.png`)**: applied to the
+  main window title bar, Windows taskbar (via explicit `AppUserModelID`), all dialogs, and
+  the sidebar header — while staying 100% Python standard library at runtime.
+* **Installer attribution**: aligned the `installer/install.ps1` publisher banner with
+  `Kenneth S. (MeatHead427)`.
+
+---
+
+## 0.0a What was new in 1.7.2 — Top Working Kodi Skins, 1-Click Update Queue & Push to TV
 
 Upgrades **Manage Sideloaded** and **Kodi Manager** so you can pick from the full list of
 working official Kodi skins (14+ official `mirrors.kodi.tv` skins including **Arctic:
@@ -295,7 +313,7 @@ Full details, including the honest limits, are in
 ## 1. Installation & Running
 
 ### Option A — Windows Installer (Recommended)
-1. Download **`Fire-TV-Cube-Manager-v1.7.2-Windows-Installer.zip`** from the
+1. Download **`Fire-TV-Cube-Manager-v1.7.3-Windows-Installer.zip`** from the
    [Releases page](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases).
 2. Extract the archive and double-click **`Install.cmd`**.
 3. The installer copies the app to `%LOCALAPPDATA%\Programs\Fire TV Cube Manager`,
@@ -304,7 +322,7 @@ Full details, including the honest limits, are in
    Platform Tools (`adb.exe`) if ADB is not already installed.
 
 ### Option B — Portable Single-File Executable
-1. Download **`Fire-TV-Cube-Manager-v1.7.2-Windows-Portable.exe`** from
+1. Download **`Fire-TV-Cube-Manager-v1.7.3-Windows-Portable.exe`** from
    [Releases](https://github.com/MeatHead427/Fire-TV-Cube-Manager/releases).
 2. Double-click it to run directly with zero installation.
 
@@ -553,6 +571,7 @@ app/kodi.py                 Kodi detection, official release/skin research, back
 app/stremio.py              Stremio detection, backup parsing, Torrentio & redaction
 app/voice.py                local Windows speech recognition
 app/ui/...                  theme, widgets, window and the 11 application pages
+assets/                     custom Firestick-on-fire app icons (.ico and .png)
 installer/                  Windows per-user installer & uninstaller
 tests/                      212+ tests: parsers, classifier, cleaner, AXML, history,
                             Kodi/Stremio, assistant workflow and real GUI layout

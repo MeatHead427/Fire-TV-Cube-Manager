@@ -31,9 +31,22 @@ def _enable_dpi_awareness() -> None:
             pass
 
 
+def _set_windows_app_id() -> None:
+    """Give the process its own AppUserModelID so the taskbar uses our icon."""
+    if os.name != "nt":
+        return
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            "MeatHead427.FireTVCubeManager"
+        )
+    except Exception:  # pragma: no cover - older Windows
+        pass
+
+
 def main() -> int:
     configure_logging(verbose="--verbose" in sys.argv or "--debug" in sys.argv)
     _enable_dpi_awareness()
+    _set_windows_app_id()
     paths.ensure_dirs()
 
     settings = Settings()
